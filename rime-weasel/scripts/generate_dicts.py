@@ -16,12 +16,13 @@ import time
 import urllib.request
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+OUT_DIR = os.path.abspath(os.path.join(BASE_DIR, "..", "rime"))
 DB_CANDIDATES = [
+    os.path.abspath(os.path.join(BASE_DIR, "..", "..", "floating-bar", "data", "cangjie_bar.db")),
+    os.path.abspath(os.path.join(BASE_DIR, "..", "..", "..", "cangjie-bar", "data", "cangjie_bar.db")),
     os.path.abspath(os.path.join(BASE_DIR, "..", "floating-bar", "data", "cangjie_bar.db")),
-    os.path.abspath(os.path.join(BASE_DIR, "..", "..", "cangjie-bar", "data", "cangjie_bar.db")),
-    os.path.abspath(os.path.join(BASE_DIR, "..", "cangjie-bar", "data", "cangjie_bar.db")),
 ]
-RAW_DIR = os.path.join(BASE_DIR, "raw_data")
+RAW_DIR = os.path.abspath(os.path.join(BASE_DIR, "..", "raw_data"))
 
 RAW_SOURCES = {
     "cj3_fcitx.txt": "https://raw.githubusercontent.com/fcitx/fcitx-table-extra/master/tables/cangjie3.txt",
@@ -47,7 +48,8 @@ def generate_from_sqlite(db_path: str):
         "SELECT ch, code, score FROM cangjie3 ORDER BY score DESC, ord ASC"
     ).fetchall()
 
-    cj3_path = os.path.join(BASE_DIR, "cangjie3_en.dict.yaml")
+    os.makedirs(OUT_DIR, exist_ok=True)
+    cj3_path = os.path.join(OUT_DIR, "cangjie3_en.dict.yaml")
     with open(cj3_path, "w", encoding="utf-8", newline="\n") as f:
         f.write(
             "# Rime dictionary\n"
@@ -112,7 +114,7 @@ def generate_from_sqlite(db_path: str):
     # Sort descending by weight for tidy YAML output
     final_entries.sort(key=lambda x: (-x[2], x[1], x[0]))
 
-    en_path = os.path.join(BASE_DIR, "en_zh_cangjie.dict.yaml")
+    en_path = os.path.join(OUT_DIR, "en_zh_cangjie.dict.yaml")
     with open(en_path, "w", encoding="utf-8", newline="\n") as f:
         f.write(
             "# Rime dictionary\n"

@@ -1,7 +1,8 @@
 ﻿# Install rime-cangjie-en schemas & dictionaries into Windows RIME (Weasel)
 $ErrorActionPreference = "Stop"
 
-$srcDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$rimeSrc = Join-Path (Split-Path -Parent $scriptDir) "rime"
 $rimeDir = Join-Path $env:APPDATA "Rime"
 
 if (-not (Test-Path $rimeDir)) {
@@ -9,9 +10,9 @@ if (-not (Test-Path $rimeDir)) {
 }
 
 # Generate dictionaries if missing
-if (-not (Test-Path (Join-Path $srcDir "cangjie3_en.dict.yaml")) -or -not (Test-Path (Join-Path $srcDir "en_zh_cangjie.dict.yaml"))) {
+if (-not (Test-Path (Join-Path $rimeSrc "cangjie3_en.dict.yaml")) -or -not (Test-Path (Join-Path $rimeSrc "en_zh_cangjie.dict.yaml"))) {
     Write-Host "Generating RIME dictionaries..."
-    python (Join-Path $srcDir "generate_dicts.py")
+    python (Join-Path $scriptDir "generate_dicts.py")
 }
 
 # Copy schema, dict, predict.db, and Lua files
@@ -25,28 +26,34 @@ $filesToCopy = @(
 )
 
 foreach ($f in $filesToCopy) {
-    Copy-Item -Force (Join-Path $srcDir $f) (Join-Path $rimeDir $f)
+    Copy-Item -Force (Join-Path $rimeSrc $f) (Join-Path $rimeDir $f)
     Write-Host "Copied $f -> $rimeDir"
 }
 
 $luaDest = Join-Path $rimeDir "lua"
 New-Item -ItemType Directory -Force -Path $luaDest | Out-Null
-Copy-Item -Force (Join-Path $srcDir "lua\cangjie_hint.lua") (Join-Path $luaDest "cangjie_hint.lua")
+foreach ($luaFile in @("cangjie_hint.lua", "typing_stats.lua")) {
+    Copy-Item -Force (Join-Path $rimeSrc "lua\$luaFile") (Join-Path $luaDest $luaFile)
+}
 
-# Safely install or append rime.lua without clobbering existing user Lua scripts
+# Safely install or update rime.lua without clobbering unrelated user Lua scripts
 $rimeLuaDest = Join-Path $rimeDir "rime.lua"
-$luaMarker = 'require("cangjie_hint")'
+$luaMarker = 'require("typing_stats")'
 if (Test-Path $rimeLuaDest) {
     $existingLua = Get-Content $rimeLuaDest -Raw -Encoding UTF8
-    if ($existingLua -notmatch [regex]::Escape($luaMarker)) {
+    if ($existingLua -notmatch [regex]::Escape('require("cangjie_hint")')) {
         Copy-Item -Force $rimeLuaDest "$rimeLuaDest.bak"
-        Add-Content -Path $rimeLuaDest -Value ("`n" + (Get-Content (Join-Path $srcDir "rime.lua") -Raw -Encoding UTF8)) -Encoding UTF8
+        Add-Content -Path $rimeLuaDest -Value ("`n" + (Get-Content (Join-Path $rimeSrc "rime.lua") -Raw -Encoding UTF8)) -Encoding UTF8
         Write-Host "Appended Cangjie Lua filters to existing rime.lua (backup: rime.lua.bak)"
+    } elseif ($existingLua -notmatch [regex]::Escape($luaMarker)) {
+        Copy-Item -Force $rimeLuaDest "$rimeLuaDest.bak"
+        Add-Content -Path $rimeLuaDest -Value "`nlocal typing_stats = require(`"typing_stats`")`ntyping_stats_processor = typing_stats.processor`n" -Encoding UTF8
+        Write-Host "Added typing_stats_processor to existing rime.lua (backup: rime.lua.bak)"
     } else {
-        Write-Host "rime.lua already registers cangjie_hint filters."
+        Write-Host "rime.lua already registers cangjie_hint and typing_stats."
     }
 } else {
-    Copy-Item -Force (Join-Path $srcDir "rime.lua") $rimeLuaDest
+    Copy-Item -Force (Join-Path $rimeSrc "rime.lua") $rimeLuaDest
     Write-Host "Copied rime.lua -> $rimeDir"
 }
 

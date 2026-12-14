@@ -7,20 +7,55 @@ Windows **倉頡 (Cangjie 3 & 5)** + **English → Traditional Chinese word pred
 
 ---
 
+## Structure
+
+```text
+cangjie_with_eng_predict/
+├── README.md
+├── rime-weasel/
+│   ├── README.md
+│   ├── rime/                  # RIME runtime schemas, dicts, predict.db & Lua
+│   │   ├── cangjie3_en.schema.yaml
+│   │   ├── cangjie5_en.schema.yaml
+│   │   ├── en_zh_cangjie.schema.yaml
+│   │   ├── cangjie3_en.dict.yaml
+│   │   ├── en_zh_cangjie.dict.yaml
+│   │   ├── predict.db
+│   │   ├── rime.lua
+│   │   └── lua/
+│   │       ├── cangjie_hint.lua
+│   │       └── typing_stats.lua
+│   └── scripts/               # Installers, dictionary builder & stats viewer
+│       ├── install_to_weasel.ps1
+│       ├── restart_weasel.bat
+│       ├── generate_dicts.py
+│       └── view_stats.py
+└── floating-bar/              # Standalone Windows floating bar (no Weasel needed)
+```
+
+---
+
 ## Option 1 (Recommended): Native Windows IME (`rime-weasel/`)
 
 Works natively inside Windows' `Win + Space` language switcher via [RIME Weasel (小狼毫)](https://rime.im/download/).
 
 ### Schemas Included (switch with `F4` or `Ctrl + `` ` ``)
-- **`倉頡三代·英譯` (`cangjie3_en`)** — Standard QWERTY Cangjie 3 (`oiar` → `倉`, `onf` → `你`, `vnd` → `好`). **Type English words directly** (`apple`, `computer`, `happy`) — or use **`` ` `` + English** (`` `app ``) — to predict Traditional Chinese words **displaying `〔倉頡字根 | 英碼〕`** (`蘋果 〔廿卜竹金 田木 | TYHC WD〕`).
-- **`英譯中文·倉頡` (`en_zh_cangjie`)** — Pure English → Traditional Chinese prediction (type `app`, `apple`, `happy`) with live `〔倉頡字根 | 英碼〕` hints on every candidate.
+- **`倉頡三代·英譯` (`cangjie3_en`)** — Standard QWERTY Cangjie 3 (`oiar` → `倉`, `onf` → `你`, `vnd` → `好`). **Type English words directly** (`apple`, `go`, `do`, `can`, `computer`, `happy`) — or use **`` ` `` + English** (`` `app ``) — to predict Traditional Chinese words **displaying Cangjie radicals** (`蘋果 〔廿卜竹金 田木〕`).
+- **`英譯中文·倉頡` (`en_zh_cangjie`)** — Pure English → Traditional Chinese prediction (`apple`, `happy`) with live Cangjie radical hints on every candidate.
 - **`倉頡五代·英譯` (`cangjie5_en`)** — Standard QWERTY Cangjie 5 + direct English → Traditional Chinese prediction with Cangjie 5 hints.
-- **`F4` Menu Switches**: Toggle **`僅倉頡字根 / 倉頡字根+英碼`**, **`只出中文字 / 出字帶倉頡碼`**, and **`關閉聯想 / 開啟聯想`** (Traditional Chinese next-word related-word prediction via `predict.db`, OFF by default for learning).
+- **`F4` Menu Switches**:
+  - **`僅倉頡字根 / 倉頡字根+英碼`** (radicals only by default, or include QWERTY keys)
+  - **`只出中文字 / 出字帶倉頡碼`** (commit Chinese only or with its Cangjie code)
+  - **`關閉聯想 / 開啟聯想`** (Traditional Chinese next-word related-word prediction via `predict.db`, OFF by default while learning)
+
+### Fixed Cangjie + Personal English→Chinese Boost + Learning Stats
+- **Normal Cangjie stays 100% fixed** to protect muscle memory.
+- **English → Chinese adapts to you**: picking your preferred translation (e.g. `多謝` over `謝謝` for `thanks`) promotes it to `#1` automatically for future English lookups.
+- **Simple TSV typing stats**: commits are recorded in `%APPDATA%\Rime\cangjie_stats.tsv`. Run `python rime-weasel\scripts\view_stats.py` to see your Cangjie vs. English ratio and top words to practice in Cangjie.
 
 ### Install
 ```powershell
-cd rime-weasel
-powershell -ExecutionPolicy Bypass -File .\install_to_weasel.ps1
+powershell -ExecutionPolicy Bypass -File .\rime-weasel\scripts\install_to_weasel.ps1
 ```
 
 ---

@@ -35,6 +35,7 @@ switches:
 
 engine:
   processors:
+    - lua_processor@typing_stats_processor
     - predictor
     - ascii_composer
     - recognizer
