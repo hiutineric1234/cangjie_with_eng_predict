@@ -58,6 +58,9 @@ speller:
   alphabet: zyxwvutsrqponmlkjihgfedcba
   delimiter: " '"
 
+menu:
+  page_size: 8
+
 translator:
   dictionary: en_zh_cangjie
   enable_completion: true

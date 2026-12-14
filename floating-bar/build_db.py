@@ -268,6 +268,134 @@ CURATED_EN_ZH = [
     ("still", "仍然", "still"),
     ("here", "這裡", "here"),
     ("there", "那裡", "there"),
+    # Core modals, auxiliaries, contractions & irregular/high-frequency verbs
+    ("can", "可以", "can"),
+    ("can", "能", "can"),
+    ("can", "會", "can"),
+    ("could", "可以", "could"),
+    ("could", "能夠", "could"),
+    ("will", "會", "will"),
+    ("will", "將", "will"),
+    ("would", "會", "would"),
+    ("should", "應該", "should"),
+    ("must", "必須", "must"),
+    ("may", "可能", "may"),
+    ("may", "可以", "may"),
+    ("might", "可能", "might"),
+    ("is", "是", "is"),
+    ("am", "是", "am"),
+    ("are", "是", "are"),
+    ("was", "是", "was"),
+    ("was", "曾是", "was"),
+    ("were", "是", "were"),
+    ("be", "是", "be"),
+    ("been", "曾是", "been"),
+    ("have", "有", "have"),
+    ("has", "有", "has"),
+    ("had", "有", "had"),
+    ("had", "已經", "had"),
+    ("dont", "不要", "don't"),
+    ("dont", "不", "don't"),
+    ("cant", "不能", "can't"),
+    ("cant", "不可以", "can't"),
+    ("wont", "不會", "won't"),
+    ("didnt", "沒有", "didn't"),
+    ("doesnt", "沒有", "doesn't"),
+    ("doesnt", "不", "doesn't"),
+    ("isnt", "不是", "isn't"),
+    ("arent", "不是", "aren't"),
+    ("im", "我是", "I'm"),
+    ("youre", "你是", "you're"),
+    ("its", "這是", "it's"),
+    ("its", "它是", "it's"),
+    ("go", "去", "go"),
+    ("go", "走", "go"),
+    ("goes", "去", "goes"),
+    ("going", "去", "going"),
+    ("going", "正在去", "going"),
+    ("went", "去了", "went"),
+    ("gone", "走了", "gone"),
+    ("do", "做", "do"),
+    ("does", "做", "does"),
+    ("doing", "正在做", "doing"),
+    ("doing", "做", "doing"),
+    ("did", "做了", "did"),
+    ("done", "完成", "done"),
+    ("done", "做好", "done"),
+    ("run", "跑", "run"),
+    ("run", "跑步", "run"),
+    ("runs", "跑", "runs"),
+    ("running", "跑步", "running"),
+    ("running", "跑", "running"),
+    ("ran", "跑了", "ran"),
+    ("get", "得到", "get"),
+    ("get", "拿", "get"),
+    ("gets", "得到", "gets"),
+    ("getting", "正在拿", "getting"),
+    ("getting", "變得", "getting"),
+    ("got", "拿到", "got"),
+    ("got", "得到", "got"),
+    ("take", "拿", "take"),
+    ("take", "帶", "take"),
+    ("took", "拿了", "took"),
+    ("taken", "拿了", "taken"),
+    ("make", "做", "make"),
+    ("make", "製作", "make"),
+    ("made", "做了", "made"),
+    ("made", "製作", "made"),
+    ("use", "使用", "use"),
+    ("use", "用", "use"),
+    ("used", "使用過", "used"),
+    ("used", "用過", "used"),
+    ("using", "使用中", "using"),
+    ("using", "正在用", "using"),
+    ("try", "嘗試", "try"),
+    ("try", "試", "try"),
+    ("tried", "試過", "tried"),
+    ("trying", "嘗試", "trying"),
+    ("put", "放", "put"),
+    ("set", "設定", "set"),
+    ("set", "放", "set"),
+    ("ask", "問", "ask"),
+    ("ask", "請", "ask"),
+    ("asked", "問了", "asked"),
+    ("tell", "告訴", "tell"),
+    ("told", "告訴了", "told"),
+    ("give", "給", "give"),
+    ("gave", "給了", "gave"),
+    ("find", "找到", "find"),
+    ("find", "找", "find"),
+    ("found", "找到了", "found"),
+    ("keep", "保持", "keep"),
+    ("keep", "保留", "keep"),
+    ("kept", "保留了", "kept"),
+    ("let", "讓", "let"),
+    ("leave", "離開", "leave"),
+    ("left", "離開了", "left"),
+    ("left", "左邊", "left"),
+    ("ate", "吃了", "ate"),
+    ("eating", "正在吃", "eating"),
+    ("drank", "喝了", "drank"),
+    ("bought", "買了", "bought"),
+    ("saw", "看見", "saw"),
+    ("saw", "看到", "saw"),
+    ("seen", "看過", "seen"),
+    ("said", "說了", "said"),
+    ("came", "來了", "came"),
+    ("knew", "知道", "knew"),
+    ("thought", "以為", "thought"),
+    ("thought", "想法", "thought"),
+    ("feel", "感覺", "feel"),
+    ("feel", "覺得", "feel"),
+    ("felt", "覺得", "felt"),
+    ("needed", "需要", "needed"),
+    ("wanted", "想要", "wanted"),
+    ("working", "工作中", "working"),
+    ("working", "工作", "working"),
+    ("worked", "工作了", "worked"),
+    ("playing", "正在玩", "playing"),
+    ("slept", "睡了", "slept"),
+    ("sleeping", "睡覺中", "sleeping"),
 ]
 
 # Skip obscure/noisy CC-CEDICT gloss prefixes
@@ -396,8 +524,40 @@ def parse_fcitx_cangjie(filename, freqs):
     return rows
 
 
+def inflect_english_verb(verb):
+    """Generate regular -s, -ed, -ing inflections for a single lowercase English verb."""
+    if not re.match(r"^[a-z]{3,15}$", verb):
+        return []
+    vowels = "aeiou"
+    forms = []
+
+    # 3rd-person singular (-s / -es / -ies)
+    if verb.endswith("y") and verb[-2] not in vowels:
+        forms.append(verb[:-1] + "ies")
+    elif verb.endswith(("s", "x", "z", "ch", "sh")):
+        forms.append(verb + "es")
+    else:
+        forms.append(verb + "s")
+
+    # Past (-ed / -d / -ied)
+    if verb.endswith("e"):
+        forms.append(verb + "d")
+    elif verb.endswith("y") and verb[-2] not in vowels:
+        forms.append(verb[:-1] + "ied")
+    else:
+        forms.append(verb + "ed")
+
+    # Present participle (-ing)
+    if verb.endswith("e") and not verb.endswith(("ee", "ye", "oe")):
+        forms.append(verb[:-1] + "ing")
+    else:
+        forms.append(verb + "ing")
+
+    return forms
+
+
 def clean_gloss_to_terms(raw_gloss):
-    """Extract clean searchable English terms from a single CC-CEDICT gloss."""
+    """Extract clean searchable English terms as (term, display_gloss, bonus_offset) tuples."""
     low_raw = raw_gloss.strip().lower()
     if not low_raw:
         return [], 0.0
@@ -430,16 +590,19 @@ def clean_gloss_to_terms(raw_gloss):
         # Avoid meaningless stop-only terms
         if t_low in ("a", "an", "the", "to", "of", "in", "on", "at", "for", "by"):
             continue
-        terms.append((t_low, t))
+        terms.append((t_low, t, 0.0))
         # Also index bare verb/noun forms ("to eat" -> "eat", "the sun" -> "sun")
         if t_low.startswith("to ") and len(words) >= 2:
             bare = t_low[3:].strip()
             if len(bare) >= 2:
-                terms.append((bare, t))
+                terms.append((bare, t, 0.0))
+                if len(words) == 2:
+                    for infl in inflect_english_verb(bare):
+                        terms.append((infl, t, -1.5))
         elif t_low.startswith(("a ", "an ", "the ")) and len(words) >= 2:
             bare = t_low.split(" ", 1)[1].strip()
             if len(bare) >= 2:
-                terms.append((bare, t))
+                terms.append((bare, t, 0.0))
 
     return terms, penalty
 
@@ -480,10 +643,10 @@ def parse_cedict(freqs):
                     continue
                 # First glosses in CC-CEDICT are usually the primary meaning
                 pos_bonus = max(0.0, 1.5 - idx * 0.35)
-                for term, display_gloss in terms:
+                for term, display_gloss, bonus_offset in terms:
                     word_count = len(term.split())
                     concise_bonus = 2.0 if word_count == 1 else (1.0 if word_count == 2 else 0.2)
-                    score = freq_score + len_bonus + pos_bonus + concise_bonus + penalty
+                    score = freq_score + len_bonus + pos_bonus + concise_bonus + penalty + bonus_offset
                     key = (term, trad)
                     prev = best.get(key)
                     if prev is None or score > prev[0]:

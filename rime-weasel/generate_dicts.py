@@ -16,7 +16,11 @@ import time
 import urllib.request
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-SIBLING_DB = os.path.abspath(os.path.join(BASE_DIR, "..", "floating-bar", "data", "cangjie_bar.db"))
+DB_CANDIDATES = [
+    os.path.abspath(os.path.join(BASE_DIR, "..", "floating-bar", "data", "cangjie_bar.db")),
+    os.path.abspath(os.path.join(BASE_DIR, "..", "..", "cangjie-bar", "data", "cangjie_bar.db")),
+    os.path.abspath(os.path.join(BASE_DIR, "..", "cangjie-bar", "data", "cangjie_bar.db")),
+]
 RAW_DIR = os.path.join(BASE_DIR, "raw_data")
 
 RAW_SOURCES = {
@@ -135,11 +139,12 @@ def generate_from_sqlite(db_path: str):
 
 def main():
     t0 = time.time()
-    if os.path.exists(SIBLING_DB):
-        generate_from_sqlite(SIBLING_DB)
+    db_path = next((p for p in DB_CANDIDATES if os.path.exists(p)), None)
+    if db_path:
+        generate_from_sqlite(db_path)
     else:
         raise FileNotFoundError(
-            f"Expected {SIBLING_DB}. Run cangjie-bar/build_db.py first or provide raw sources."
+            f"Expected cangjie_bar.db in one of {DB_CANDIDATES}. Run floating-bar/build_db.py first."
         )
     print(f"Done in {time.time() - t0:.2f}s!")
 

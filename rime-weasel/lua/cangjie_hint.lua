@@ -2,8 +2,12 @@
 -- Annotates single- and multi-character Traditional Chinese candidates
 -- with their per-character Cangjie code (radicals + optional QWERTY keys),
 -- e.g. 蘋果 -> 〔廿卜竹金 田木 | TYHC WD〕.
--- Supports both backtick lookup (`apple) and inline English prediction (apple)
--- while keeping normal Cangjie input (a=日, oiar=倉, app=昆) clean.
+--
+-- Also enforces clean 3-tier ordering on the first 40 candidates:
+--   1. Exact Cangjie matches (oiar -> 倉, onf -> 你, can -> 鍆)
+--   2. Exact English matches (go -> 去, do -> 做, can -> 可以, apple -> 蘋果)
+--   3. English prefix completions (~le, ~inc, etc.)
+-- while keeping 1-letter Cangjie input (a=日, b=月...) pure Cangjie.
 
 local RADICALS = {
   a = "日", b = "月", c = "金", d = "木", e = "水",
@@ -96,6 +100,78 @@ local function lookup_word_cangjie(rev, cache, text)
   return table.concat(rad_parts, " "), table.concat(key_parts, " ")
 end
 
+local function process_candidate(cand, env, ctx_input, is_en_lookup, only_en_lookup, show_keys, commit_with_code)
+  local genuine = cand:get_genuine()
+  local old = (genuine and genuine.comment) or ""
+  local is_inline_en = (old:sub(1, 4) == "[EN]")
+
+  if is_inline_en then
+    old = old:sub(5)
+  end
+
+  -- Keep 1-letter Cangjie input (e.g. a=日) pure Cangjie with zero English noise
+  if is_inline_en and #ctx_input < 2 and not is_en_lookup then
+    return nil, -1
+  end
+
+  local is_cj_exact = (not is_en_lookup)
+    and (not is_inline_en)
+    and (old == "")
+    and env.cj_rev
+    and is_cangjie_match(env.cj_rev, env.char_cache, cand.text, ctx_input)
+
+  local is_exact_en = (#ctx_input >= 2)
+    and (not is_en_lookup)
+    and (old == "")
+    and env.cj_rev
+    and (not is_cj_exact)
+
+  local should_annotate = (not only_en_lookup) or is_en_lookup or is_inline_en or is_exact_en
+  local out_cand = cand
+
+  if should_annotate and env.cj_rev then
+    local rads, keys = lookup_word_cangjie(env.cj_rev, env.char_cache, cand.text)
+    if rads and rads ~= "" then
+      local code_display = show_keys and (rads .. " | " .. keys) or rads
+      local prefix = (old:sub(1, 1) == "~") and (old .. " ") or ""
+
+      if commit_with_code then
+        local new_text = cand.text .. "（" .. code_display .. "）"
+        local new_cand = Candidate(
+          genuine.type or "en_cj",
+          cand.start,
+          cand._end,
+          new_text,
+          prefix .. "〔含倉頡碼〕"
+        )
+        new_cand.quality = cand.quality
+        out_cand = new_cand
+      else
+        genuine.comment = prefix .. "〔" .. code_display .. "〕"
+      end
+    elseif is_inline_en then
+      genuine.comment = old
+    end
+  elseif is_inline_en then
+    genuine.comment = old
+  end
+
+  -- Tier classification:
+  -- 1 = Exact Cangjie match
+  -- 2 = Exact English match (no '~' prefix completion)
+  -- 3 = Prefix completions ('~' or other)
+  local tier
+  if is_cj_exact then
+    tier = 1
+  elseif old:sub(1, 1) == "~" then
+    tier = 3
+  else
+    tier = 2
+  end
+
+  return out_cand, tier
+end
+
 local function make_filter(dict_name, only_en_lookup)
   local M = {}
 
@@ -113,62 +189,57 @@ local function make_filter(dict_name, only_en_lookup)
     local show_keys = not (ctx and ctx:get_option("cangjie_radicals_only"))
     local commit_with_code = (ctx and ctx:get_option("commit_cangjie_code")) or false
 
-    for cand in input:iter() do
-      local genuine = cand:get_genuine()
-      local old = (genuine and genuine.comment) or ""
-      local is_inline_en = (old:sub(1, 4) == "[EN]")
+    local bucket_cj = {}
+    local bucket_en_exact = {}
+    local bucket_en_comp = {}
+    local buffered = 0
+    local flushed = false
+    local MAX_BUFFER = 20
 
-      if is_inline_en then
-        old = old:sub(5)
+    local function flush_buckets()
+      if flushed then
+        return
       end
+      flushed = true
+      for i = 1, #bucket_cj do
+        yield(bucket_cj[i])
+      end
+      for i = 1, #bucket_en_exact do
+        yield(bucket_en_exact[i])
+      end
+      for i = 1, #bucket_en_comp do
+        yield(bucket_en_comp[i])
+      end
+    end
 
-      -- Keep 1-letter Cangjie input (e.g. a=日) pure Cangjie with zero English noise
-      if is_inline_en and #ctx_input < 2 and not is_en_lookup then
-        -- skip
-      else
-        local is_exact_en = (#ctx_input >= 2)
-          and (not is_en_lookup)
-          and (old == "")
-          and env.cj_rev
-          and (not is_cangjie_match(env.cj_rev, env.char_cache, cand.text, ctx_input))
-
-        local should_annotate = (not only_en_lookup) or is_en_lookup or is_inline_en or is_exact_en
-
-        if should_annotate and env.cj_rev then
-          local rads, keys = lookup_word_cangjie(env.cj_rev, env.char_cache, cand.text)
-          if rads and rads ~= "" then
-            local code_display = show_keys and (rads .. " | " .. keys) or rads
-            local prefix = (old:sub(1, 1) == "~") and (old .. " ") or ""
-
-            if commit_with_code then
-              local new_text = cand.text .. "（" .. code_display .. "）"
-              local new_cand = Candidate(
-                genuine.type or "en_cj",
-                cand.start,
-                cand._end,
-                new_text,
-                prefix .. "〔含倉頡碼〕"
-              )
-              new_cand.quality = cand.quality
-              yield(new_cand)
-            else
-              genuine.comment = prefix .. "〔" .. code_display .. "〕"
-              yield(cand)
-            end
+    for cand in input:iter() do
+      local out_cand, tier = process_candidate(
+        cand, env, ctx_input, is_en_lookup, only_en_lookup, show_keys, commit_with_code
+      )
+      if tier == -1 then
+        -- On 1-letter input, once inline [EN] candidates start (after Cangjie), stop scanning immediately
+        break
+      end
+      if out_cand then
+        if not flushed then
+          buffered = buffered + 1
+          if tier == 1 then
+            bucket_cj[#bucket_cj + 1] = out_cand
+          elseif tier == 2 then
+            bucket_en_exact[#bucket_en_exact + 1] = out_cand
           else
-            if is_inline_en then
-              genuine.comment = old
-            end
-            yield(cand)
+            bucket_en_comp[#bucket_en_comp + 1] = out_cand
+          end
+          if buffered >= MAX_BUFFER then
+            flush_buckets()
           end
         else
-          if is_inline_en then
-            genuine.comment = old
-          end
-          yield(cand)
+          yield(out_cand)
         end
       end
     end
+
+    flush_buckets()
   end
 
   function M.fini(env)

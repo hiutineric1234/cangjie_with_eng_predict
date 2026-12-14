@@ -63,8 +63,12 @@ speller:
   alphabet: zyxwvutsrqponmlkjihgfedcba
   delimiter: " ;"
 
+menu:
+  page_size: 8
+
 translator:
   dictionary: cangjie5
+  enable_completion: false
   enable_charset_filter: true
   enable_sentence: false
   enable_encoder: false
