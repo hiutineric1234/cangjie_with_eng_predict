@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+floating-bar/data/
+rime-weasel/raw_data/
+*.bak
+.venv/
+*.log

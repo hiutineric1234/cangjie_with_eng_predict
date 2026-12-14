@@ -1,0 +1,113 @@
+-- lua/cangjie_hint.lua
+-- Annotates single- and multi-character Traditional Chinese candidates
+-- with their per-character Cangjie code (radicals + optional QWERTY keys),
+-- e.g. 蘋果 -> 〔廿卜竹金 田木 | TYHC WD〕.
+-- Also supports optional `commit_cangjie_code` switch (F4 menu) to output
+-- the Cangjie code alongside the committed Chinese word.
+
+local RADICALS = {
+  a = "日", b = "月", c = "金", d = "木", e = "水",
+  f = "火", g = "土", h = "竹", i = "戈", j = "十",
+  k = "大", l = "中", m = "一", n = "弓", o = "人",
+  p = "心", q = "手", r = "口", s = "尸", t = "廿",
+  u = "山", v = "女", w = "田", x = "難", y = "卜",
+  z = "重",
+}
+
+local function code_to_radicals(code)
+  local out = {}
+  for i = 1, #code do
+    local ch = code:sub(i, i):lower()
+    out[#out + 1] = RADICALS[ch] or ch
+  end
+  return table.concat(out)
+end
+
+local function lookup_word_cangjie(rev, text)
+  if not rev or not text or text == "" then
+    return nil, nil
+  end
+  local rad_parts = {}
+  local key_parts = {}
+  local found_any = false
+  for _, cp in utf8.codes(text) do
+    local ch = utf8.char(cp)
+    local raw = rev:lookup(ch)
+    if raw and raw ~= "" then
+      local first_code = raw:match("^%S+")
+      if first_code and first_code ~= "" then
+        rad_parts[#rad_parts + 1] = code_to_radicals(first_code)
+        key_parts[#key_parts + 1] = first_code:upper()
+        found_any = true
+      end
+    end
+  end
+  if not found_any then
+    return nil, nil
+  end
+  return table.concat(rad_parts, " "), table.concat(key_parts, " ")
+end
+
+local function make_filter(dict_name, only_en_lookup)
+  local M = {}
+
+  function M.init(env)
+    env.cj_rev = ReverseLookup(dict_name)
+  end
+
+  function M.func(input, env)
+    local ctx = env and env.engine and env.engine.context
+    local ctx_input = (ctx and ctx.input) or ""
+    local is_en_lookup = ctx_input:sub(1, 1) == "`"
+
+    -- Read schema switches (default: show radicals + QWERTY keys; commit word only)
+    local show_keys = not (ctx and ctx:get_option("cangjie_radicals_only"))
+    local commit_with_code = (ctx and ctx:get_option("commit_cangjie_code")) or false
+
+    for cand in input:iter() do
+      local genuine = cand:get_genuine()
+      local should_annotate = (not only_en_lookup) or is_en_lookup
+
+      if should_annotate and env.cj_rev then
+        local rads, keys = lookup_word_cangjie(env.cj_rev, cand.text)
+        if rads and rads ~= "" then
+          local code_display = show_keys and (rads .. " | " .. keys) or rads
+          local old = genuine.comment or ""
+          local prefix = (old:sub(1, 1) == "~") and (old .. " ") or ""
+
+          if commit_with_code then
+            local new_text = cand.text .. "（" .. code_display .. "）"
+            local new_cand = Candidate(
+              genuine.type or "en_cj",
+              cand.start,
+              cand._end,
+              new_text,
+              prefix .. "〔含倉頡碼〕"
+            )
+            new_cand.quality = cand.quality
+            yield(new_cand)
+          else
+            genuine.comment = prefix .. "〔" .. code_display .. "〕"
+            yield(cand)
+          end
+        else
+          yield(cand)
+        end
+      else
+        yield(cand)
+      end
+    end
+  end
+
+  function M.fini(env)
+    env.cj_rev = nil
+  end
+
+  return M
+end
+
+return {
+  cangjie3_rev = make_filter("cangjie3_en", true),
+  cangjie3_all = make_filter("cangjie3_en", false),
+  cangjie5_rev = make_filter("cangjie5", true),
+}

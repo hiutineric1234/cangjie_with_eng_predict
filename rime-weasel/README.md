@@ -1,0 +1,32 @@
+# RIME Cangjie + English-to-Chinese Keyboard Layout (`rime-cangjie-en`)
+
+Native Windows IME keyboard layout schemas for **RIME / 小狼毫 (Weasel)** (`Win + Space`), combining standard QWERTY **倉頡 (Cangjie 3 & 5)** with **English → Traditional Chinese word prediction + per-character Cangjie radical hints**.
+
+## Included Schemas (Switch with `F4` or `Ctrl + `` ` ``)
+
+1. **`倉頡三代·英譯` (`cangjie3_en`)**
+   - Standard QWERTY Cangjie 3 (`A=日, B=月, C=金...`) ranked by RIME Essay frequencies.
+   - Type **`` ` `` + English word** anytime (e.g., `` `apple ``, `` `app ``, `` `computer ``, `` `goodmorning ``) to predict Traditional Chinese words **displaying `〔倉頡字根 | 英碼〕`** right beside each candidate (`蘋果 〔廿卜竹金 田木 | TYHC WD〕`).
+2. **`英譯中文·倉頡` (`en_zh_cangjie`)**
+   - Pure English → Traditional Chinese prediction mode (no `` ` `` prefix needed — just type `apple`, `app`, `computer`, `happy`).
+   - Every candidate automatically displays its per-character Cangjie 3 code (`1. 蘋果 〔廿卜竹金 田木 | TYHC WD〕`).
+3. **`倉頡五代·英譯` (`cangjie5_en`)**
+   - Same as `cangjie3_en`, using Cangjie 5.
+
+### `F4` Menu Switches
+- **`倉頡字根+英碼` / `僅倉頡字根`**: Show both radicals + QWERTY keys (`廿卜竹金 田木 | TYHC WD`) or radicals only (`廿卜竹金 田木`).
+- **`只出中文字` / `出字帶倉頡碼`**: Commit the Chinese word alone (`蘋果`) or with its Cangjie code (`蘋果（廿卜竹金 田木 | TYHC WD）`).
+
+## Quick Install on Windows (Weasel)
+
+1. Install [RIME Weasel (小狼毫)](https://rime.im/download/) if not already installed.
+2. Run:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\install_to_weasel.ps1
+   ```
+3. Press **`Win + Space`** to select **小狼毫 (Weasel)**, then press **`F4`** (or **`Ctrl + `` ` ``**) to choose **`倉頡三代·英譯`** or **`英譯中文·倉頡`**.
+
+## Key Map (Standard QWERTY Cangjie)
+
+`A=日  B=月  C=金  D=木  E=水  F=火  G=土  H=竹  I=戈  J=十  K=大  L=中  M=一`  
+`N=弓  O=人  P=心  Q=手  R=口  S=尸  T=廿  U=山  V=女  W=田  X=難  Y=卜  Z=重`

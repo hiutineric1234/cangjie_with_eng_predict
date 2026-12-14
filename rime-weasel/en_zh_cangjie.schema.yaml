@@ -1,0 +1,80 @@
+# Rime schema settings
+# encoding: utf-8
+
+schema:
+  schema_id: en_zh_cangjie
+  name: 英譯中文·倉頡
+  version: "1.0"
+  author:
+    - English-to-Traditional-Chinese + Cangjie Hints
+  description: |
+    直接輸入英文單字或開頭 (例如 app, apple, computer, happy, goodmorning)，
+    即時預測繁體中文字詞並在候選字旁顯示逐字倉頡三代碼。
+  dependencies:
+    - cangjie3_en
+
+switches:
+  - name: ascii_mode
+    reset: 0
+    states: [ 英→中, English ]
+  - name: cangjie_radicals_only
+    reset: 0
+    states: [ 倉頡字根+英碼, 僅倉頡字根 ]
+  - name: commit_cangjie_code
+    reset: 0
+    states: [ 只出中文字, 出字帶倉頡碼 ]
+  - name: full_shape
+    states: [ 半角, 全角 ]
+  - name: simplification
+    states: [ 繁體, 简体 ]
+  - name: ascii_punct
+    states: [ 。，, ．， ]
+
+engine:
+  processors:
+    - ascii_composer
+    - recognizer
+    - key_binder
+    - speller
+    - punctuator
+    - selector
+    - navigator
+    - express_editor
+  segmentors:
+    - ascii_segmentor
+    - matcher
+    - abc_segmentor
+    - punct_segmentor
+    - fallback_segmentor
+  translators:
+    - punct_translator
+    - table_translator
+  filters:
+    - simplifier
+    - lua_filter@cangjie3_hint_all_filter
+    - uniquifier
+
+speller:
+  alphabet: zyxwvutsrqponmlkjihgfedcba
+  delimiter: " '"
+
+translator:
+  dictionary: en_zh_cangjie
+  enable_completion: true
+  enable_sentence: false
+  enable_user_dict: true
+  initial_quality: 1.0
+
+simplifier:
+  tips: all
+
+punctuator:
+  import_preset: symbols
+
+key_binder:
+  import_preset: default
+
+recognizer:
+  import_preset: default
+  patterns:
+    punct: '^/([0-9]0?|[A-Za-z]+)$'
