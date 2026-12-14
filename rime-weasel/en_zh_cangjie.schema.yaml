@@ -18,7 +18,7 @@ switches:
     reset: 0
     states: [ 英→中, English ]
   - name: cangjie_radicals_only
-    reset: 0
+    reset: 1
     states: [ 倉頡字根+英碼, 僅倉頡字根 ]
   - name: commit_cangjie_code
     reset: 0

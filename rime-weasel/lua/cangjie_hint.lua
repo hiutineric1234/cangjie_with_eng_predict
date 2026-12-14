@@ -133,7 +133,7 @@ local function process_candidate(cand, env, ctx_input, is_en_lookup, only_en_loo
     local rads, keys = lookup_word_cangjie(env.cj_rev, env.char_cache, cand.text)
     if rads and rads ~= "" then
       local code_display = show_keys and (rads .. " | " .. keys) or rads
-      local prefix = (old:sub(1, 1) == "~") and (old .. " ") or ""
+      local prefix = (show_keys and old:sub(1, 1) == "~") and (old .. " ") or ""
 
       if commit_with_code then
         local new_text = cand.text .. "（" .. code_display .. "）"
@@ -150,10 +150,10 @@ local function process_candidate(cand, env, ctx_input, is_en_lookup, only_en_loo
         genuine.comment = prefix .. "〔" .. code_display .. "〕"
       end
     elseif is_inline_en then
-      genuine.comment = old
+      genuine.comment = show_keys and old or ""
     end
   elseif is_inline_en then
-    genuine.comment = old
+    genuine.comment = show_keys and old or ""
   end
 
   -- Tier classification:

@@ -678,10 +678,9 @@ class CangjieBarApp:
                 label = f"{num} {cand.text}"
                 fg = FG_PRIMARY
             else:
-                # English -> Chinese mode: show Chinese word + Cangjie radicals & keys
-                code_str = f"{cand.radicals} | {cand.code}"
-                short_code = code_str if len(code_str) <= 22 else code_str[:21] + "…"
-                label = f"{num} {cand.text} [{short_code}]"
+                # English -> Chinese mode: show Chinese word + Cangjie radicals only
+                short_rads = cand.radicals if len(cand.radicals) <= 18 else cand.radicals[:17] + "…"
+                label = f"{num} {cand.text} [{short_rads}]"
                 fg = FG_PRIMARY
 
             btn = tk.Button(
@@ -720,9 +719,9 @@ class CangjieBarApp:
     # ---- Committing Output into Active Windows App ----
     def _commit_candidate(self, cand: Candidate):
         if self.output_mode == "code":
-            text_to_send = f"{cand.radicals} ({cand.code})"
+            text_to_send = cand.radicals
         elif self.output_mode == "word_code":
-            text_to_send = f"{cand.text}（{cand.radicals} | {cand.code}）"
+            text_to_send = f"{cand.text}（{cand.radicals}）"
         else:
             text_to_send = cand.text
 
