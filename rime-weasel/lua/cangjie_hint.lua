@@ -114,19 +114,23 @@ local function process_candidate(cand, env, ctx_input, is_en_lookup, only_en_loo
     return nil, -1
   end
 
+  local is_prediction = (genuine and genuine.type == "prediction")
+
   local is_cj_exact = (not is_en_lookup)
     and (not is_inline_en)
+    and (not is_prediction)
     and (old == "")
     and env.cj_rev
     and is_cangjie_match(env.cj_rev, env.char_cache, cand.text, ctx_input)
 
   local is_exact_en = (#ctx_input >= 2)
     and (not is_en_lookup)
+    and (not is_prediction)
     and (old == "")
     and env.cj_rev
     and (not is_cj_exact)
 
-  local should_annotate = (not only_en_lookup) or is_en_lookup or is_inline_en or is_exact_en
+  local should_annotate = (not only_en_lookup) or is_en_lookup or is_inline_en or is_exact_en or is_prediction
   local out_cand = cand
 
   if should_annotate and env.cj_rev then

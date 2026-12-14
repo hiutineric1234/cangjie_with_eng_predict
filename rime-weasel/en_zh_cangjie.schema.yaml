@@ -23,6 +23,9 @@ switches:
   - name: commit_cangjie_code
     reset: 0
     states: [ 只出中文字, 出字帶倉頡碼 ]
+  - name: prediction
+    reset: 0
+    states: [ 關閉聯想, 開啟聯想 ]
   - name: full_shape
     states: [ 半角, 全角 ]
   - name: simplification
@@ -32,6 +35,7 @@ switches:
 
 engine:
   processors:
+    - predictor
     - ascii_composer
     - recognizer
     - key_binder
@@ -47,6 +51,7 @@ engine:
     - punct_segmentor
     - fallback_segmentor
   translators:
+    - predict_translator
     - punct_translator
     - table_translator
   filters:
@@ -60,6 +65,11 @@ speller:
 
 menu:
   page_size: 8
+
+predictor:
+  db: predict.db
+  max_candidates: 6
+  max_iterations: 2
 
 translator:
   dictionary: en_zh_cangjie

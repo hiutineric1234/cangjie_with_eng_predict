@@ -14,8 +14,9 @@ Native Windows IME keyboard layout schemas for **RIME / 小狼毫 (Weasel)** (`W
    - Same as `cangjie3_en`, using Cangjie 5.
 
 ### `F4` Menu Switches
-- **`倉頡字根+英碼` / `僅倉頡字根`**: Show both radicals + QWERTY keys (`廿卜竹金 田木 | TYHC WD`) or radicals only (`廿卜竹金 田木`).
-- **`只出中文字` / `出字帶倉頡碼`**: Commit the Chinese word alone (`蘋果`) or with its Cangjie code (`蘋果（廿卜竹金 田木 | TYHC WD）`).
+- **`僅倉頡字根` / `倉頡字根+英碼`**: Default shows Cangjie radicals only (`〔廿卜竹金 田木〕`); toggle to include QWERTY keys (`〔廿卜竹金 田木 | TYHC WD〕`).
+- **`只出中文字` / `出字帶倉頡碼`**: Commit the Chinese word alone (`蘋果`) or with its Cangjie code (`蘋果（廿卜竹金 田木）`).
+- **`關閉聯想` / `開啟聯想`**: Related-words next-word prediction powered by `predict.db` (54,381 Traditional Chinese associations from `kenspc/rime-predict-zh`). **OFF by default** while learning Cangjie; press `F4` → `開啟聯想` anytime to enable (each predicted word also displays its Cangjie radicals).
 
 ## Quick Install on Windows (Weasel)
 

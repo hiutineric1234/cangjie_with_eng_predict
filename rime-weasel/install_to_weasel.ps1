@@ -14,13 +14,14 @@ if (-not (Test-Path (Join-Path $srcDir "cangjie3_en.dict.yaml")) -or -not (Test-
     python (Join-Path $srcDir "generate_dicts.py")
 }
 
-# Copy schema, dict, and Lua files
+# Copy schema, dict, predict.db, and Lua files
 $filesToCopy = @(
     "cangjie3_en.schema.yaml",
     "cangjie3_en.dict.yaml",
     "cangjie5_en.schema.yaml",
     "en_zh_cangjie.schema.yaml",
-    "en_zh_cangjie.dict.yaml"
+    "en_zh_cangjie.dict.yaml",
+    "predict.db"
 )
 
 foreach ($f in $filesToCopy) {
