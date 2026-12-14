@@ -51,8 +51,8 @@ engine:
     - table_translator
   filters:
     - simplifier
-    - lua_filter@cangjie3_hint_all_filter
     - uniquifier
+    - lua_filter@cangjie3_hint_all_filter
 
 speller:
   alphabet: zyxwvutsrqponmlkjihgfedcba
@@ -62,7 +62,7 @@ translator:
   dictionary: en_zh_cangjie
   enable_completion: true
   enable_sentence: false
-  enable_user_dict: true
+  enable_user_dict: false
   initial_quality: 1.0
 
 simplifier:

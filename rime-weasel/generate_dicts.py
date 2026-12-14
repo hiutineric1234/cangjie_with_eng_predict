@@ -54,24 +54,10 @@ def generate_from_sqlite(db_path: str):
             "name: cangjie3_en\n"
             'version: "1.0"\n'
             "sort: by_weight\n"
-            "use_preset_vocabulary: true\n"
-            "max_phrase_length: 5\n"
-            "min_phrase_weight: 200\n"
             "columns:\n"
             "  - text\n"
             "  - code\n"
             "  - weight\n"
-            "encoder:\n"
-            "  exclude_patterns:\n"
-            "    - '^x.*$'\n"
-            "    - '^z.*$'\n"
-            "  rules:\n"
-            "    - length_equal: 2\n"
-            '      formula: "AaAzBaBbBz"\n'
-            "    - length_equal: 3\n"
-            '      formula: "AaAzBaBzCz"\n'
-            "    - length_in_range: [4, 10]\n"
-            '      formula: "AaBzCaYzZz"\n'
             "...\n"
         )
         seen = set()

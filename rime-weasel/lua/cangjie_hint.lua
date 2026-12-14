@@ -2,8 +2,7 @@
 -- Annotates single- and multi-character Traditional Chinese candidates
 -- with their per-character Cangjie code (radicals + optional QWERTY keys),
 -- e.g. 蘋果 -> 〔廿卜竹金 田木 | TYHC WD〕.
--- Also supports optional `commit_cangjie_code` switch (F4 menu) to output
--- the Cangjie code alongside the committed Chinese word.
+-- Includes in-memory character lookup caching and pcall guards for zero lag/hangs.
 
 local RADICALS = {
   a = "日", b = "月", c = "金", d = "木", e = "水",
@@ -23,26 +22,43 @@ local function code_to_radicals(code)
   return table.concat(out)
 end
 
-local function lookup_word_cangjie(rev, text)
+local function lookup_char_cached(rev, cache, ch)
+  local entry = cache[ch]
+  if entry ~= nil then
+    return entry
+  end
+  local ok, raw = pcall(rev.lookup, rev, ch)
+  if ok and raw and raw ~= "" then
+    local first_code = raw:match("^%S+")
+    if first_code and first_code ~= "" then
+      entry = { code_to_radicals(first_code), first_code:upper() }
+      cache[ch] = entry
+      return entry
+    end
+  end
+  cache[ch] = false
+  return false
+end
+
+local function lookup_word_cangjie(rev, cache, text)
   if not rev or not text or text == "" then
     return nil, nil
   end
   local rad_parts = {}
   local key_parts = {}
   local found_any = false
-  for _, cp in utf8.codes(text) do
-    local ch = utf8.char(cp)
-    local raw = rev:lookup(ch)
-    if raw and raw ~= "" then
-      local first_code = raw:match("^%S+")
-      if first_code and first_code ~= "" then
-        rad_parts[#rad_parts + 1] = code_to_radicals(first_code)
-        key_parts[#key_parts + 1] = first_code:upper()
+  local ok = pcall(function()
+    for _, cp in utf8.codes(text) do
+      local ch = utf8.char(cp)
+      local entry = lookup_char_cached(rev, cache, ch)
+      if entry then
+        rad_parts[#rad_parts + 1] = entry[1]
+        key_parts[#key_parts + 1] = entry[2]
         found_any = true
       end
     end
-  end
-  if not found_any then
+  end)
+  if not ok or not found_any then
     return nil, nil
   end
   return table.concat(rad_parts, " "), table.concat(key_parts, " ")
@@ -52,7 +68,9 @@ local function make_filter(dict_name, only_en_lookup)
   local M = {}
 
   function M.init(env)
-    env.cj_rev = ReverseLookup(dict_name)
+    env.char_cache = {}
+    local ok, rev = pcall(ReverseLookup, dict_name)
+    env.cj_rev = ok and rev or nil
   end
 
   function M.func(input, env)
@@ -60,7 +78,6 @@ local function make_filter(dict_name, only_en_lookup)
     local ctx_input = (ctx and ctx.input) or ""
     local is_en_lookup = ctx_input:sub(1, 1) == "`"
 
-    -- Read schema switches (default: show radicals + QWERTY keys; commit word only)
     local show_keys = not (ctx and ctx:get_option("cangjie_radicals_only"))
     local commit_with_code = (ctx and ctx:get_option("commit_cangjie_code")) or false
 
@@ -69,7 +86,7 @@ local function make_filter(dict_name, only_en_lookup)
       local should_annotate = (not only_en_lookup) or is_en_lookup
 
       if should_annotate and env.cj_rev then
-        local rads, keys = lookup_word_cangjie(env.cj_rev, cand.text)
+        local rads, keys = lookup_word_cangjie(env.cj_rev, env.char_cache, cand.text)
         if rads and rads ~= "" then
           local code_display = show_keys and (rads .. " | " .. keys) or rads
           local old = genuine.comment or ""
@@ -101,6 +118,7 @@ local function make_filter(dict_name, only_en_lookup)
 
   function M.fini(env)
     env.cj_rev = nil
+    env.char_cache = nil
   end
 
   return M

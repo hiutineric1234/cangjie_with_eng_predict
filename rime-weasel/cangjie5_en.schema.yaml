@@ -55,9 +55,8 @@ engine:
     - table_translator
   filters:
     - simplifier
-    - lua_filter@cangjie5_hint_filter
     - uniquifier
-    - single_char_filter
+    - lua_filter@cangjie5_hint_filter
 
 speller:
   alphabet: zyxwvutsrqponmlkjihgfedcba
@@ -66,18 +65,15 @@ speller:
 translator:
   dictionary: cangjie5
   enable_charset_filter: true
-  enable_sentence: true
-  enable_encoder: true
-  encode_commit_history: true
-  max_phrase_length: 5
+  enable_sentence: false
+  enable_encoder: false
+  encode_commit_history: false
+  enable_user_dict: false
   preedit_format:
     - 'xform/^([a-z]*)$/$1\t（\U$1\E）/'
     - "xlit|ABCDEFGHIJKLMNOPQRSTUVWXYZ|日月金木水火土竹戈十大中一弓人心手口尸廿山女田難卜符|"
   comment_format:
     - "xlit|abcdefghijklmnopqrstuvwxyz~|日月金木水火土竹戈十大中一弓人心手口尸廿山女田難卜符～|"
-  disable_user_dict_for_patterns:
-    - "^z.*$"
-    - "^yyy.*$"
 
 en_lookup:
   tag: en_lookup

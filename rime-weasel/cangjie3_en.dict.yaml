@@ -6,24 +6,10 @@
 name: cangjie3_en
 version: "1.0"
 sort: by_weight
-use_preset_vocabulary: true
-max_phrase_length: 5
-min_phrase_weight: 200
 columns:
   - text
   - code
   - weight
-encoder:
-  exclude_patterns:
-    - '^x.*$'
-    - '^z.*$'
-  rules:
-    - length_equal: 2
-      formula: "AaAzBaBbBz"
-    - length_equal: 3
-      formula: "AaAzBaBzCz"
-    - length_in_range: [4, 10]
-      formula: "AaBzCaYzZz"
 ...
 的	hapi	4823478
 了	nn	1513033

@@ -107,14 +107,29 @@ patch:
     Write-Host "Created default.custom.yaml"
 }
 
-# Trigger Weasel deployment automatically
+# Trigger clean Weasel stop -> deploy -> restart
 $deployer = Get-ChildItem "C:\Program Files\Rime", "C:\Program Files (x86)\Rime" -Recurse -Filter "WeaselDeployer.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($deployer) {
+    $weaselDir = $deployer.DirectoryName
+    $serverExe = Join-Path $weaselDir "WeaselServer.exe"
+
+    Write-Host "Stopping existing Weasel processes cleanly..."
+    Stop-Process -Name WeaselDeployer -Force -ErrorAction SilentlyContinue
+    if (Test-Path $serverExe) {
+        & $serverExe /q
+        Start-Sleep -Seconds 1
+    }
+    Stop-Process -Name WeaselServer -Force -ErrorAction SilentlyContinue
+
     Write-Host "Running $($deployer.FullName) /deploy ..."
-    Push-Location $deployer.DirectoryName
+    Push-Location $weaselDir
     & $deployer.FullName /deploy
     Pop-Location
-    Write-Host "Weasel deployment triggered successfully."
+
+    if (Test-Path $serverExe) {
+        Start-Process -FilePath $serverExe -WorkingDirectory $weaselDir
+    }
+    Write-Host "Weasel deployed and restarted cleanly."
 } else {
     Write-Warning "WeaselDeployer.exe not found. Please right-click Weasel in the system tray and choose '重新部署 (Deploy)'."
 }
