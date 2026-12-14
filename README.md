@@ -12,9 +12,9 @@ Windows **倉頡 (Cangjie 3 & 5)** + **English → Traditional Chinese word pred
 Works natively inside Windows' `Win + Space` language switcher via [RIME Weasel (小狼毫)](https://rime.im/download/).
 
 ### Schemas Included (switch with `F4` or `Ctrl + `` ` ``)
-- **`倉頡三代·英譯` (`cangjie3_en`)** — Standard QWERTY Cangjie 3 (`oiar` → `倉`, `onf` → `你`, `vnd` → `好`). Type **`` ` `` + English** anytime (e.g. `` `apple ``, `` `computer ``, `` `goodmorning ``) to predict Traditional Chinese words **displaying `〔倉頡字根 | 英碼〕`** (`蘋果 〔廿卜竹金 田木 | TYHC WD〕`).
-- **`英譯中文·倉頡` (`en_zh_cangjie`)** — Pure English → Traditional Chinese prediction (no `` ` `` prefix needed; type `app`, `apple`, `happy`) with live `〔倉頡字根 | 英碼〕` hints on every candidate.
-- **`倉頡五代·英譯` (`cangjie5_en`)** — Standard QWERTY Cangjie 5 + `` ` `` English → Traditional Chinese prediction with Cangjie 5 hints.
+- **`倉頡三代·英譯` (`cangjie3_en`)** — Standard QWERTY Cangjie 3 (`oiar` → `倉`, `onf` → `你`, `vnd` → `好`). **Type English words directly** (`apple`, `computer`, `happy`) — or use **`` ` `` + English** (`` `app ``) — to predict Traditional Chinese words **displaying `〔倉頡字根 | 英碼〕`** (`蘋果 〔廿卜竹金 田木 | TYHC WD〕`).
+- **`英譯中文·倉頡` (`en_zh_cangjie`)** — Pure English → Traditional Chinese prediction (type `app`, `apple`, `happy`) with live `〔倉頡字根 | 英碼〕` hints on every candidate.
+- **`倉頡五代·英譯` (`cangjie5_en`)** — Standard QWERTY Cangjie 5 + direct English → Traditional Chinese prediction with Cangjie 5 hints.
 - **`F4` Menu Switches**: Toggle between **`倉頡字根+英碼 / 僅倉頡字根`** (radicals + keys vs radicals only) and **`只出中文字 / 出字帶倉頡碼`** (commit Chinese only vs commit Chinese with its Cangjie code).
 
 ### Install

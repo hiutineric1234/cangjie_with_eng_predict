@@ -6,7 +6,7 @@ Native Windows IME keyboard layout schemas for **RIME / 小狼毫 (Weasel)** (`W
 
 1. **`倉頡三代·英譯` (`cangjie3_en`)**
    - Standard QWERTY Cangjie 3 (`A=日, B=月, C=金...`) ranked by RIME Essay frequencies.
-   - Type **`` ` `` + English word** anytime (e.g., `` `apple ``, `` `app ``, `` `computer ``, `` `goodmorning ``) to predict Traditional Chinese words **displaying `〔倉頡字根 | 英碼〕`** right beside each candidate (`蘋果 〔廿卜竹金 田木 | TYHC WD〕`).
+   - **Type English words directly** (e.g., `apple`, `computer`, `happy`) — or use **`` ` `` + English** (`` `app ``) for English-only mode — to predict Traditional Chinese words **displaying `〔倉頡字根 | 英碼〕`** right beside each candidate (`蘋果 〔廿卜竹金 田木 | TYHC WD〕`).
 2. **`英譯中文·倉頡` (`en_zh_cangjie`)**
    - Pure English → Traditional Chinese prediction mode (no `` ` `` prefix needed — just type `apple`, `app`, `computer`, `happy`).
    - Every candidate automatically displays its per-character Cangjie 3 code (`1. 蘋果 〔廿卜竹金 田木 | TYHC WD〕`).

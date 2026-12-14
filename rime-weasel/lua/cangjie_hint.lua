@@ -2,7 +2,8 @@
 -- Annotates single- and multi-character Traditional Chinese candidates
 -- with their per-character Cangjie code (radicals + optional QWERTY keys),
 -- e.g. 蘋果 -> 〔廿卜竹金 田木 | TYHC WD〕.
--- Includes in-memory character lookup caching and pcall guards for zero lag/hangs.
+-- Supports both backtick lookup (`apple) and inline English prediction (apple)
+-- while keeping normal Cangjie input (a=日, oiar=倉, app=昆) clean.
 
 local RADICALS = {
   a = "日", b = "月", c = "金", d = "木", e = "水",
@@ -31,12 +32,43 @@ local function lookup_char_cached(rev, cache, ch)
   if ok and raw and raw ~= "" then
     local first_code = raw:match("^%S+")
     if first_code and first_code ~= "" then
-      entry = { code_to_radicals(first_code), first_code:upper() }
+      entry = { code_to_radicals(first_code), first_code:upper(), raw:lower() }
       cache[ch] = entry
       return entry
     end
   end
   cache[ch] = false
+  return false
+end
+
+local function is_cangjie_match(rev, cache, text, input_code)
+  if not rev or not text or text == "" or not input_code or input_code == "" then
+    return false
+  end
+  local char_count = 0
+  local single_ch = nil
+  local ok = pcall(function()
+    for _, cp in utf8.codes(text) do
+      char_count = char_count + 1
+      if char_count > 1 then
+        return
+      end
+      single_ch = utf8.char(cp)
+    end
+  end)
+  if not ok or char_count ~= 1 or not single_ch then
+    return false
+  end
+  local entry = lookup_char_cached(rev, cache, single_ch)
+  if not entry or not entry[3] then
+    return false
+  end
+  local target = input_code:lower()
+  for code in entry[3]:gmatch("%S+") do
+    if code == target then
+      return true
+    end
+  end
   return false
 end
 
@@ -83,35 +115,58 @@ local function make_filter(dict_name, only_en_lookup)
 
     for cand in input:iter() do
       local genuine = cand:get_genuine()
-      local should_annotate = (not only_en_lookup) or is_en_lookup
+      local old = (genuine and genuine.comment) or ""
+      local is_inline_en = (old:sub(1, 4) == "[EN]")
 
-      if should_annotate and env.cj_rev then
-        local rads, keys = lookup_word_cangjie(env.cj_rev, env.char_cache, cand.text)
-        if rads and rads ~= "" then
-          local code_display = show_keys and (rads .. " | " .. keys) or rads
-          local old = genuine.comment or ""
-          local prefix = (old:sub(1, 1) == "~") and (old .. " ") or ""
+      if is_inline_en then
+        old = old:sub(5)
+      end
 
-          if commit_with_code then
-            local new_text = cand.text .. "（" .. code_display .. "）"
-            local new_cand = Candidate(
-              genuine.type or "en_cj",
-              cand.start,
-              cand._end,
-              new_text,
-              prefix .. "〔含倉頡碼〕"
-            )
-            new_cand.quality = cand.quality
-            yield(new_cand)
+      -- Keep 1-letter Cangjie input (e.g. a=日) pure Cangjie with zero English noise
+      if is_inline_en and #ctx_input < 2 and not is_en_lookup then
+        -- skip
+      else
+        local is_exact_en = (#ctx_input >= 2)
+          and (not is_en_lookup)
+          and (old == "")
+          and env.cj_rev
+          and (not is_cangjie_match(env.cj_rev, env.char_cache, cand.text, ctx_input))
+
+        local should_annotate = (not only_en_lookup) or is_en_lookup or is_inline_en or is_exact_en
+
+        if should_annotate and env.cj_rev then
+          local rads, keys = lookup_word_cangjie(env.cj_rev, env.char_cache, cand.text)
+          if rads and rads ~= "" then
+            local code_display = show_keys and (rads .. " | " .. keys) or rads
+            local prefix = (old:sub(1, 1) == "~") and (old .. " ") or ""
+
+            if commit_with_code then
+              local new_text = cand.text .. "（" .. code_display .. "）"
+              local new_cand = Candidate(
+                genuine.type or "en_cj",
+                cand.start,
+                cand._end,
+                new_text,
+                prefix .. "〔含倉頡碼〕"
+              )
+              new_cand.quality = cand.quality
+              yield(new_cand)
+            else
+              genuine.comment = prefix .. "〔" .. code_display .. "〕"
+              yield(cand)
+            end
           else
-            genuine.comment = prefix .. "〔" .. code_display .. "〕"
+            if is_inline_en then
+              genuine.comment = old
+            end
             yield(cand)
           end
         else
+          if is_inline_en then
+            genuine.comment = old
+          end
           yield(cand)
         end
-      else
-        yield(cand)
       end
     end
   end
