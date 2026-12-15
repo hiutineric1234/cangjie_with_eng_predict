@@ -1,0 +1,5 @@
+patch:
+  "style/color_scheme": aqua
+  "style/display_tray_icon": true
+  "style/ascii_tip_follow_cursor": true
+  show_notifications: true

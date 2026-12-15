@@ -57,6 +57,12 @@ if (Test-Path $rimeLuaDest) {
     Write-Host "Copied rime.lua -> $rimeDir"
 }
 
+$weaselCustomDest = Join-Path $rimeDir "weasel.custom.yaml"
+if (-not (Test-Path $weaselCustomDest)) {
+    Copy-Item -Force (Join-Path $rimeSrc "weasel.custom.yaml") $weaselCustomDest
+    Write-Host "Copied weasel.custom.yaml -> $rimeDir"
+}
+
 # Safely update default.custom.yaml to include the new schemas while preserving existing ones
 $defaultCustom = Join-Path $rimeDir "default.custom.yaml"
 $newSchemas = @("cangjie3_en", "en_zh_cangjie", "cangjie5_en")

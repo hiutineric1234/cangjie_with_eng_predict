@@ -4,8 +4,9 @@
 --   source  key     word    count
 --   en      thanks  多謝    4
 --   cj      oiar    倉      5
--- Normal Cangjie order is NEVER reordered; only English->Chinese candidates
--- query get_en_boost(key, word) so personal HK/TW preferences rise to #1.
+-- In-memory boost updates immediately on every commit, while disk writes are
+-- debounced (every 10 commits or 15 seconds, plus on session end) to eliminate
+-- per-keystroke disk I/O and file-lock contention.
 
 local M = {}
 
@@ -13,8 +14,12 @@ local loaded = false
 local stats_path = nil
 local records = {}
 local en_counts = {}
+local dirty_commits = 0
+local last_save_time = 0
 
 local MAX_RECORDS = 5000
+local SAVE_COMMIT_THRESHOLD = 10
+local SAVE_INTERVAL_SEC = 15
 
 local function resolve_stats_path()
   if stats_path then
@@ -69,6 +74,7 @@ function M.ensure_loaded()
     return
   end
   loaded = true
+  last_save_time = os.time()
   local path = resolve_stats_path()
   if not path then
     return
@@ -148,7 +154,15 @@ function M.save()
       end
       os.remove(tmp_path)
     end
+    dirty_commits = 0
+    last_save_time = os.time()
   end)
+end
+
+function M.flush()
+  if dirty_commits > 0 then
+    M.save()
+  end
 end
 
 function M.record(source, key, word)
@@ -176,7 +190,11 @@ function M.record(source, key, word)
     en_counts[k][w] = rec[4]
   end
 
-  M.save()
+  dirty_commits = dirty_commits + 1
+  local now = os.time()
+  if dirty_commits >= SAVE_COMMIT_THRESHOLD or (now - last_save_time) >= SAVE_INTERVAL_SEC then
+    M.save()
+  end
 end
 
 function M.get_en_boost(key, word)
@@ -266,6 +284,7 @@ function processor.func(key, env)
 end
 
 function processor.fini(env)
+  M.flush()
   if env.update_conn then
     pcall(function() env.update_conn:disconnect() end)
     env.update_conn = nil
