@@ -63,6 +63,21 @@ cargo test --locked --release --lib registered_windows_keyboard -- --ignored --n
 
 The registration test temporarily switches the language and restores the initial mode. It checks activation only if it detects personal shortcuts, saved phrases, Simplified Chinese or other non-default options. To check the badge and picker UI as well, set `FLOW_TEST_POPUP=1` for the registration test. To test the badge timer alone, run `cargo test --locked --release --lib flash_timer -- --ignored --nocapture`. For 32-bit checks, add `--target i686-pc-windows-gnullvm` before `--lib` with the target toolchain configured.
 
+### Test a function key for the numbered menu
+
+If the menu works in one app but stays hidden in another, [check the loaded versions](#check-for-an-old-copy) first. Flow 0.1.0 predates Quick tools. Fully quit any affected app that still has that version loaded and reopen it. Starting a new tab or chat may reuse the same process.
+
+For a menu assigned to a single function key, run this optional check with the installed keyboard. Focus the temporary test window. The test checks that the menu appears, presses 3 then 1 to insert an emoji into a private document, reopens the menu and checks Esc. It uses the existing shortcut without changing the keyboard settings or reading clipboard contents.
+
+```powershell
+$env:FLOW_TEST_FUNCTION_MENU = '1'
+try {
+    cargo test --locked --release --lib registered_windows_keyboard -- --ignored --nocapture
+} finally {
+    Remove-Item Env:\FLOW_TEST_FUNCTION_MENU
+}
+```
+
 ## Limits
 
 - The field tests use fixed samples. A browser can separately complete a URL or navigate on Enter. Try a normal address field and a draft that you can discard when testing an unfamiliar app.

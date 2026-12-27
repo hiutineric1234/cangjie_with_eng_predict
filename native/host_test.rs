@@ -753,7 +753,8 @@ unsafe fn test_installed() -> Result<()> {
     }
     let tm: ITfThreadMgrEx = CoCreateInstance(&CLSID_TF_ThreadMgr, None, CLSCTX_INPROC_SERVER)?;
     let mut client = 0;
-    let check_ui = std::env::var_os("FLOW_TEST_POPUP").is_some();
+    let check_menu = std::env::var_os("FLOW_TEST_FUNCTION_MENU").is_some();
+    let check_ui = check_menu || std::env::var_os("FLOW_TEST_POPUP").is_some();
     tm.ActivateEx(
         &mut client,
         if check_ui {
@@ -890,7 +891,39 @@ unsafe fn test_installed() -> Result<()> {
             Some(&mut size),
         ) == ERROR_FILE_NOT_FOUND
     };
-    if opts == 0
+    if check_menu {
+        // Constrain the live test to the actual unmodified function key
+        // assigned to the menu. No clipboard, phrases or language switches.
+        let bindings = read_shortcuts();
+        let key = (VK_F1.0..=VK_F24.0)
+            .find(|&key| bindings.resolve(key as u32, 0) == Some(crate::hotkeys::Command::Menu))
+            .expect("Assign a function key to Quick tools menu first");
+        assert_eq!(opts & crate::engine::NO_TOOLS, 0);
+        assert_eq!(GetForegroundWindow(), hwnd);
+        assert!(!has_popup());
+        assert!(press(key as u8)?);
+        pump();
+        assert!(has_popup(), "The numbered menu was not visible");
+        assert!(mem.value().is_empty());
+        println!(
+            "F{} opened the installed Quick tools popup.",
+            key - VK_F1.0 + 1
+        );
+        assert!(press(b'3')?);
+        pump();
+        assert!(has_popup(), "The emoji picker was not visible");
+        assert!(press(b'1')?);
+        pump();
+        assert_eq!(mem.value(), "😂");
+        assert!(!has_popup());
+        assert!(press(key as u8)?);
+        assert!(has_popup());
+        assert!(press(VK_ESCAPE.0 as u8)?);
+        assert!(!has_popup());
+        assert_eq!(mem.value(), "😂");
+        assert_eq!(crate::mode::FlowReadMode(), mode);
+        println!("Numbered selection 3, 1, reopening and Escape passed.");
+    } else if opts == 0
         && mode <= 1
         && read_shortcuts() == crate::hotkeys::Hotkeys::default()
         && stock_phrases
