@@ -310,6 +310,96 @@ impl ITextStoreACP_Impl for Editor_Impl {
         Ok(self.mem.hwnd.get())
     }
 }
+unsafe fn send_private(sink: &ITfKeyEventSink, ctx: &ITfContext, k: usize) -> Result<bool> {
+    let key = WPARAM(k);
+    let mut handled = false;
+    if sink.OnTestKeyDown(ctx, key, LPARAM(1))?.as_bool() {
+        handled = sink.OnKeyDown(ctx, key, LPARAM(1))?.as_bool();
+    }
+    let up = LPARAM(0xc0000001u32 as isize);
+    if sink.OnTestKeyUp(ctx, key, up)?.as_bool() {
+        handled |= sink.OnKeyUp(ctx, key, up)?.as_bool();
+    }
+    Ok(handled)
+}
+
+pub(super) unsafe fn exchange_editor(
+    tm: &ITfThreadMgrEx,
+    owner: u32,
+    client: u32,
+    slot: &ITfCompartment,
+    peer: bool,
+    open_second_app: impl FnOnce(),
+) -> Result<()> {
+    let doc = tm.CreateDocumentMgr()?;
+    let mem = Rc::new(Memory::default());
+    let store: ITextStoreACP = Editor { mem: mem.clone() }.into();
+    let mut ctx = None;
+    let mut cookie = 0;
+    doc.CreateContext(owner, 0, &store, &mut ctx, &mut cookie)?;
+    let ctx = ctx.ok_or(E_FAIL)?;
+    doc.Push(&ctx)?;
+    tm.SetFocus(&doc)?;
+    let svc = Service::new();
+    let state = svc.session.clone();
+    state.testing.set(true);
+    state.mode.isolated(slot);
+    let tip: ITfTextInputProcessorEx = svc.into();
+    let thread: ITfThreadMgr = tm.cast()?;
+    tip.ActivateEx(&thread, client, TF_TMF_UIELEMENTENABLEDONLY)?;
+    let sink: ITfKeyEventSink = tip.cast()?;
+    sink.OnSetFocus(true)?;
+    let input = |letters: &[u8]| -> Result<()> {
+        for &vk in letters {
+            assert!(send_private(&sink, &ctx, vk as usize)?, "missed key {vk}");
+        }
+        Ok(())
+    };
+    if peer {
+        assert_eq!(state.engine.borrow().badge(), "EN");
+        input(b"GIT")?;
+        assert!(!send_private(&sink, &ctx, 13)?);
+        assert_eq!(mem.value(), "git");
+        input(b"\x10ONF ")?;
+        assert_eq!(mem.value(), "git你");
+        assert_eq!(state.engine.borrow().badge(), "中");
+    } else {
+        assert_eq!(state.engine.borrow().badge(), "中");
+        input(b"YOU\x10")?;
+        assert_eq!(mem.value(), "you");
+        assert_eq!(state.engine.borrow().badge(), "EN");
+        open_second_app();
+        // Deliberately omit a foreground notification for this same editor.
+        input(b"ONF ")?;
+        assert_eq!(mem.value(), "you你");
+        assert_eq!(state.engine.borrow().badge(), "中");
+        // A host can also explicitly refocus its very same document.
+        let events: ITfThreadMgrEventSink = tip.cast()?;
+        let other = crate::mode::Memory::default();
+        other.isolated(slot);
+        other.publish(client, 3);
+        events.OnSetFocus(&doc, &doc)?;
+        assert_eq!(state.engine.borrow().mode, 3);
+        input(b"\x10")?;
+        assert_eq!(state.engine.borrow().badge(), "简");
+        input(b"OIAR GRMBC ")?;
+        assert_eq!(mem.value(), "you你仓颉");
+        input(b"YOU")?;
+        other.publish(client, 1);
+        events.OnSetFocus(&doc, &doc)?;
+        assert_eq!(state.engine.borrow().raw, "you");
+        assert_eq!(state.engine.borrow().badge(), "简");
+        assert!(!send_private(&sink, &ctx, 13)?);
+        input(b"GIT")?;
+        assert_eq!(state.engine.borrow().badge(), "EN");
+        assert!(!send_private(&sink, &ctx, 13)?);
+        assert_eq!(mem.value(), "you你仓颉yougit");
+    }
+    tip.Deactivate()?;
+    tm.SetFocus(None)?;
+    doc.Pop(TF_POPF_ALL)
+}
+
 unsafe fn run() -> Result<()> {
     use windows::Win32::UI::WindowsAndMessaging::{DispatchMessageW, PeekMessageW, MSG, PM_REMOVE};
     let flush = || {
@@ -348,22 +438,7 @@ unsafe fn run() -> Result<()> {
     println!("Enabling events");
     let sink: ITfKeyEventSink = tip.cast()?;
     sink.OnSetFocus(true)?;
-    let send = |k: usize| -> Result<bool> {
-        let key = WPARAM(k);
-        let mut handled = false;
-        if sink.OnTestKeyDown(&ctx, key, LPARAM(1))?.as_bool() {
-            handled = sink.OnKeyDown(&ctx, key, LPARAM(1))?.as_bool();
-        }
-        if sink
-            .OnTestKeyUp(&ctx, key, LPARAM(0xc0000001u32 as isize))?
-            .as_bool()
-        {
-            handled |= sink
-                .OnKeyUp(&ctx, key, LPARAM(0xc0000001u32 as isize))?
-                .as_bool();
-        }
-        Ok(handled)
-    };
+    let send = |k: usize| send_private(&sink, &ctx, k);
     for k in b"ONF" {
         assert!(
             send(*k as usize)?,
@@ -404,6 +479,16 @@ unsafe fn run() -> Result<()> {
         "TSF ACP edits, composition, focus, Shift switch, Enter and predictions: {}",
         mem.value()
     );
+    state.configure(0, 0);
+    for vk in b"YOU" {
+        assert!(send(*vk as usize)?);
+    }
+    assert!(mem.active.get());
+    assert!(send(16)?);
+    assert!(!mem.active.get());
+    assert!(state.engine.borrow().english());
+    assert_eq!(mem.value(), "你好嗎gitsimilar you");
+    assert!(send(16)?);
     // Force the game policy without loading, modifying or launching a game.
     state.flags.set(0);
     state.configure(crate::compat::WINDOW, 0);
@@ -449,6 +534,54 @@ unsafe fn run() -> Result<()> {
     mem.refuse_insertion.set(false);
     state.configure(0, 0);
     println!("Compatibility: window-only, automatic fallback, direct English, focus and rejection passed.");
+    // Exercise the same service callbacks with fixed sample text. Tests
+    // never open, read, replace or clear the user's actual clipboard.
+    let before_tools = mem.value();
+    let tools = |flags| state.key(&ctx, 0xba, flags, false);
+    let ctrl = crate::engine::CTRL;
+    let clips = ctrl | crate::engine::SHIFT;
+    state.flags.set(TF_TMF_SECUREMODE);
+    assert!(!tools(clips));
+    state.flags.set(TF_TMF_UIELEMENTENABLEDONLY);
+    assert!(!tools(ctrl));
+    state.flags.set(0);
+    state.private.set(true);
+    assert!(!tools(clips));
+    state.private.set(false);
+    assert!(send(79)? && send(78)?);
+    assert!(tools(ctrl));
+    assert!(send(51)? && send(69)?);
+    assert_eq!(mem.value(), format!("{before_tools}on"));
+    assert!(mem.active.get());
+    assert!(send(27)?);
+    assert_eq!(state.engine.borrow().raw, "on");
+    assert!(send(70)? && send(32)?);
+    assert_eq!(mem.value(), format!("{before_tools}你"));
+    assert!(tools(clips));
+    assert_eq!(
+        state.engine.borrow().tool(),
+        Some(crate::tools::Tool::Clipboard)
+    );
+    assert!(state.ui_id.get().is_none());
+    assert!(send(50)?);
+    assert_eq!(mem.value(), format!("{before_tools}你一行\r\n兩行"));
+    assert!(tools(ctrl));
+    state.select(1);
+    state.select(0);
+    assert!(mem.value().ends_with("兩行唔該晒！"));
+    assert!(tools(ctrl));
+    for k in b"EHEART" {
+        assert!(send(*k as usize)?);
+    }
+    assert!(send(9)?);
+    assert!(mem.value().ends_with("唔該晒！❤️"), "{}", mem.value());
+    assert!(tools(clips));
+    sink.OnSetFocus(false)?;
+    assert!(!state.engine.borrow().open());
+    state.select(0);
+    assert!(mem.value().ends_with("唔該晒！❤️"));
+    sink.OnSetFocus(true)?;
+    println!("Quick tools in a TSF text store: cancellation, focus, protected fields, exact paste, phrases and emoji passed.");
     state.lang_sink.take();
     let count = Rc::new(Cell::new(0usize));
     let mask = Rc::new(Cell::new(0));
@@ -741,8 +874,43 @@ unsafe fn test_installed() -> Result<()> {
         Ok(eaten)
     };
     let opts = read_setting(w!("Options"), 0);
-    let mode = read_setting(w!("Mode"), 0);
-    if opts == 0 && mode == 0 {
+    let mode = crate::mode::FlowReadMode();
+    // Do not exercise a private shortcut map or enter a user's saved
+    // phrases. Check for the presence of the value without reading the text.
+    let stock_phrases = {
+        use windows::Win32::System::Registry::*;
+        let mut size = 0;
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!("Software\\CangjieFlow"),
+            w!("QuickPhrases"),
+            RRF_RT_REG_SZ,
+            None,
+            None,
+            Some(&mut size),
+        ) == ERROR_FILE_NOT_FOUND
+    };
+    if opts == 0
+        && mode <= 1
+        && read_shortcuts() == crate::hotkeys::Hotkeys::default()
+        && stock_phrases
+    {
+        struct RestoreMode(u32);
+        impl Drop for RestoreMode {
+            fn drop(&mut self) {
+                // Restore the original bit even on a failed assertion in this
+                // opt-in test, but leave any concurrent script change alone.
+                let active = crate::mode::FlowReadMode();
+                if active == self.0 ^ 1 {
+                    crate::mode::FlowSaveMode(self.0);
+                }
+            }
+        }
+        let _restore = RestoreMode(mode);
+        if mode == 1 {
+            assert!(press(16)?);
+            check_badge("中")?;
+        }
         for vk in b"ONF \t\t" {
             assert!(press(*vk)?, "key {vk} was not handled");
             if *vk == b'N' {
@@ -784,7 +952,8 @@ unsafe fn test_installed() -> Result<()> {
         }
         assert_eq!(mem.value(), "你好嗎git");
         assert!(passed);
-        assert_eq!(read_setting(w!("Mode"), 0), 0);
+        assert_eq!(crate::mode::FlowReadMode(), 0);
+        assert_eq!(read_setting(w!("Mode"), u32::MAX) & 3, 0);
         if check_ui {
             for _ in 0..3 {
                 for language in ["EN", "中"] {
@@ -806,6 +975,86 @@ unsafe fn test_installed() -> Result<()> {
             }
         }
         println!("Registered Shift, English, Enter and Shift back passed.");
+        for vk in b"ONR2" {
+            assert!(press(*vk)?);
+        }
+        assert!(mem.value().ends_with("git你"));
+        for vk in b"GIHAB HQI 11" {
+            assert!(press(*vk)?);
+        }
+        assert!(mem.value().ends_with("你幫我check下"));
+        for vk in b"YOU" {
+            assert!(press(*vk)?);
+        }
+        assert!(press(16)?);
+        check_badge("EN")?;
+        assert!(!mem.active.get());
+        assert!(mem.value().ends_with("幫我check下you"));
+        for vk in b"GOOGLE\xbeCOM" {
+            assert!(press(*vk)?);
+            if *vk == 0xbe {
+                assert!(mem.value().ends_with("yougoogle."));
+                assert!(!mem.active.get());
+            }
+        }
+        assert!(!press(13)?);
+        assert!(mem.value().ends_with("yougoogle.com"));
+        println!("Installed google.com and Enter passed.");
+        assert!(press(16)?);
+        check_badge("中")?;
+        println!("Installed Chinese you + Shift preserved the letters and switched to EN.");
+        if check_ui {
+            // Local modifier state for this test's own input queue. Restore
+            // before any assertions. No global input or clipboard access.
+            let open_tools = || -> Result<bool> {
+                let mut initial = [0u8; 256];
+                GetKeyboardState(&mut initial)?;
+                let mut held = initial;
+                held[0x10] = 0;
+                held[0x11] = 0x80;
+                SetKeyboardState(&held)?;
+                let opened = press(0xba);
+                SetKeyboardState(&initial)?;
+                opened
+            };
+            assert!(open_tools()?);
+            assert!(has_popup());
+            assert!(press(b'2')?);
+            assert!(press(b'1')?);
+            assert!(mem.value().ends_with("yougoogle.com唔該晒！"));
+            assert!(open_tools()?);
+            for vk in b"EHEART\t" {
+                assert!(press(*vk)?);
+            }
+            assert!(mem.value().ends_with("唔該晒！❤️"));
+            assert!(!has_popup());
+            // Validate the default direct picker keys in the same isolated
+            // Windows input queue. The clipboard picker is never requested.
+            for (key, suffix) in [(b'P', "唔該晒！"), (b'S', "「"), (b'E', "😂")] {
+                let mut initial = [0u8; 256];
+                GetKeyboardState(&mut initial)?;
+                let mut held = initial;
+                held[0x10] = 0;
+                held[0x11] = 0x80;
+                held[0x12] = 0x80;
+                held[0xa5] = 0;
+                SetKeyboardState(&held)?;
+                let opened = press(key);
+                SetKeyboardState(&initial)?;
+                assert!(opened?, "Direct picker {}", key as char);
+                assert!(has_popup());
+                assert!(press(9)?);
+                assert!(mem.value().ends_with(suffix));
+            }
+            println!("Installed quick tools, phrases, emoji and exact text passed.");
+        }
+        if mode == 1 {
+            assert!(press(16)?);
+            check_badge("EN")?;
+        }
+        assert_eq!(crate::mode::FlowReadMode(), mode);
+        assert_eq!(read_setting(w!("Mode"), u32::MAX) & 3, mode);
+        println!("Installed one-key correction and mixed language predictions passed.");
     } else {
         println!("Personal settings present. Only checking activation.");
     }

@@ -37,6 +37,17 @@ try {
     $data=Get-Content -LiteralPath 'data\manifest.json' -Raw | ConvertFrom-Json
     $hash=(Get-FileHash -LiteralPath 'data\lexicon.bin' -Algorithm SHA256).Hash
     if($hash -ne $data.sha256){ throw 'Dictionary integrity check failed.' }
+    $extra=Get-Content -LiteralPath 'data\suggestions.json' -Raw | ConvertFrom-Json
+    $tables=@{
+        'suggestions.bin'=$extra.sha256
+        'key-ranks.bin'='3f2ac3961ce30fb869ebafc6009a36e3df6841db48c070d27ac90f076a5beea4'
+        'emoji.tsv'='2f9407f68456088041e4fc57e13a1b1d809cc3dbc8214f16bd3943be52d9d716'
+        'quick-phrases.tsv'='b08642134eb1d659975e73b44b2465c34599cd1b08e159f60ca68d86606ea7df'
+    }
+    foreach($name in $tables.Keys) {
+        $actual=(Get-FileHash -LiteralPath (Join-Path 'data' $name) -Algorithm SHA256).Hash
+        if($actual -ne $tables[$name]){throw "Data integrity check failed for $name"}
+    }
     if(-not $X86Target){
         if((rustc -vV | Select-String '^host: x86_64-pc-windows-msvc')){
             $X86Target='i686-pc-windows-msvc'
@@ -75,7 +86,7 @@ try {
         Invoke-FlowCompiler $csc @('/nologo','/codepage:65001','/target:exe',"/platform:$arch","/out:$smoke",'tests\NativeChecks.cs')
         Invoke-FlowCompiler ".\$smoke" @('work\stage')
     }
-    Invoke-FlowCompiler $csc ($common+@("/out:$settings")+$shared+@('app\Settings.cs','app\Practice.cs'))
+    Invoke-FlowCompiler $csc ($common+@("/out:$settings")+$shared+@('app\Settings.cs','app\Practice.cs','app\QuickTools.cs','app\Shortcuts.cs'))
     Invoke-FlowTest $settings '--selftest'
     if($Screenshots) { Invoke-FlowTest $settings '--render work\screens' }
 

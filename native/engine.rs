@@ -1,4 +1,5 @@
-//! Pure key handling shared by the real TSF service and the settings playground.
+//! Key handling shared by the real TSF service and the settings playground.
+use crate::hotkeys::Hotkeys;
 use crate::lexicon::{self as lex, Candidate};
 
 pub const PAGE: usize = 8;
@@ -9,6 +10,7 @@ pub const WIN: u32 = 8;
 pub const CAPS: u32 = 16;
 pub const UP: u32 = 32;
 pub const REPEAT: u32 = 64;
+pub const ALT_GRAPH: u32 = 128;
 pub const LANG_EN: u32 = 1;
 pub const SIMPLIFIED: u32 = 2;
 pub const NO_PREVIEW: u32 = 1 << 2;
@@ -26,12 +28,18 @@ pub const NO_SHIFT: u32 = 1 << 17;
 pub const DIRECT_EN: u32 = 1 << 18;
 pub const SHOW_CODE: u32 = 1 << 19;
 pub const OPAQUE: u32 = 1 << 22;
+pub const NO_CORRECTION: u32 = 1 << 23;
+pub const NO_HK: u32 = 1 << 24;
+pub const NO_MIXED: u32 = 1 << 25;
+pub const NO_TOOLS: u32 = 1 << 26;
+pub const NO_CLIPBOARD: u32 = 1 << 27;
 
 #[derive(Default, Debug, Clone, PartialEq)]
 pub struct Action {
     pub eaten: bool,
     pub commit: String,
     pub changed_mode: bool,
+    pub request: Option<crate::tools::Tool>,
 }
 #[derive(Clone, Debug, Default)]
 pub struct Engine {
@@ -40,6 +48,8 @@ pub struct Engine {
     pub raw: String,
     pub menu: Vec<Candidate>,
     pub selected: usize,
+    pub picker: Option<crate::tools::Picker>,
+    pub hotkeys: Hotkeys,
     zh_tail: String,
     en_history: Vec<String>,
     shift: Option<u32>,
@@ -110,13 +120,27 @@ impl Engine {
     pub fn page_start(&self) -> usize {
         self.selected / PAGE * PAGE
     }
+    pub fn detail(&self, c: &Candidate) -> String {
+        // Resolve the Cangjie keys of visible next words only. A lengthy
+        // continuation list should not slow the next keystroke.
+        if self.picker.is_none()
+            && !self.english()
+            && self.raw.is_empty()
+            && self.options & NO_HINTS == 0
+        {
+            lex::hint(&c.source, self.table(), self.options & LATIN_KEYS != 0)
+        } else {
+            c.detail.clone()
+        }
+    }
     pub fn open(&self) -> bool {
-        !self.raw.is_empty() || !self.menu.is_empty()
+        self.picker.is_some() || !self.raw.is_empty() || !self.menu.is_empty()
     }
     pub fn cancel_shift(&mut self) {
         self.shift = None
     }
     pub fn clear(&mut self) {
+        self.picker = None;
         self.raw.clear();
         self.menu.clear();
         self.zh_tail.clear();
@@ -129,6 +153,7 @@ impl Engine {
         if self.options == options && self.mode == mode & 3 {
             return;
         }
+        self.close_tools();
         if self.english() != (mode & 1 != 0) || self.options & 3 != options & 3 {
             self.clear()
         }
@@ -144,7 +169,12 @@ impl Engine {
             if self.english() && self.options & NO_EN_NEXT == 0 {
                 lex::english_next(&self.en_history)
             } else if !self.english() && self.options & NO_FOLLOW == 0 {
-                lex::chinese_next(&self.zh_tail, self.table(), self.simple(), letters, hints)
+                lex::chinese_next(
+                    &self.zh_tail,
+                    self.simple(),
+                    self.options & NO_HK == 0,
+                    self.options & NO_MIXED == 0,
+                )
             } else {
                 vec![]
             }
@@ -160,6 +190,7 @@ impl Engine {
                 letters,
                 hints,
                 self.options & EXTENDED != 0,
+                self.options & NO_CORRECTION == 0,
             )
         };
     }
@@ -171,6 +202,7 @@ impl Engine {
         } else {
             self.menu
                 .first()
+                .filter(|c| !c.correction)
                 .map(|c| c.text.clone())
                 .unwrap_or_else(|| self.raw.clone())
         }
@@ -198,6 +230,9 @@ impl Engine {
         out
     }
     pub fn choose(&mut self, index: usize) -> Action {
+        if self.picker.is_some() {
+            return self.pick(index);
+        }
         let Some(c) = self.menu.get(index).cloned() else {
             return Action::default();
         };
@@ -214,7 +249,7 @@ impl Engine {
             }
             self.raw.clear();
             self.zh_tail.push_str(&c.source);
-            if let Some((end, _)) = self.zh_tail.char_indices().rev().nth(3) {
+            if let Some((end, _)) = self.zh_tail.char_indices().rev().nth(15) {
                 self.zh_tail.drain(..end);
             }
             self.refresh();
@@ -227,16 +262,21 @@ impl Engine {
         }
     }
     pub fn switch(&mut self) -> Action {
-        let commit = self.literal();
+        self.close_tools();
+        // A language change finishes the keys as typed. Candidate selection
+        // belongs to Space, Tab, a number or a click, even for exact matches.
+        let commit = std::mem::take(&mut self.raw);
         self.clear();
         self.mode ^= LANG_EN;
         Action {
             eaten: true,
             commit,
             changed_mode: true,
+            ..Action::default()
         }
     }
     pub fn script(&mut self) -> Action {
+        self.close_tools();
         self.mode ^= SIMPLIFIED;
         self.refresh();
         Action {
@@ -248,7 +288,11 @@ impl Engine {
     // Track modifiers even for key messages TSF will return to the application.
     // Holding Shift for a letter, selection or shortcut must never toggle mode.
     pub fn note_down(&mut self, k: u32, mods: u32) {
-        if shift_key(k) && self.options & NO_SHIFT == 0 && mods & (CTRL | ALT | WIN) == 0 {
+        if shift_key(k)
+            && self.hotkeys.tap_shift()
+            && self.options & NO_SHIFT == 0
+            && mods & (CTRL | ALT | WIN) == 0
+        {
             if mods & REPEAT == 0 {
                 self.shift = match self.shift {
                     Some(old) if old != k => None,
@@ -263,14 +307,37 @@ impl Engine {
         shift_key(k) && self.shift == Some(k) && mods & (CTRL | ALT | WIN) == 0
     }
     pub fn preflight(&self, k: u32, flags: u32) -> bool {
+        self.handled(k, flags) || self.separator(k, flags).is_some()
+    }
+    // In classic Edit controls Windows queues the composition result. If we
+    // release the period to the host, WM_CHAR can arrive ahead of "google".
+    // Claim the key on the test pass, then write both parts once on key-down.
+    fn separator(&self, k: u32, flags: u32) -> Option<char> {
+        if !self.english()
+            || self.raw.is_empty()
+            || self.picker.is_some()
+            || self.options & DIRECT_EN != 0
+            || flags & (UP | CTRL | ALT | ALT_GRAPH | WIN) != 0
+        {
+            return None;
+        }
+        crate::key_text::separator(k, flags)
+    }
+    fn handled(&self, k: u32, flags: u32) -> bool {
         if flags & UP != 0 {
             return self.shift_up(k, flags);
         }
         if shift_key(k) {
             return false;
         }
-        if flags & (CTRL | ALT | WIN) != 0 {
-            return k == 0x34 && flags & (CTRL | ALT | SHIFT | WIN) == (CTRL | SHIFT);
+        if self.command(k, flags).is_some() {
+            return true;
+        }
+        if flags & (CTRL | ALT | WIN | ALT_GRAPH) != 0 {
+            return false;
+        }
+        if self.picker.is_some() {
+            return matches!(k,0x08|0x0d|0x1b|0x20..=0x28|0x30..=0x39|0x41..=0x5a|0xbe);
         }
         if self.english() && self.options & DIRECT_EN != 0 {
             return false;
@@ -288,7 +355,7 @@ impl Engine {
         match k {
             0xc0 => !self.english() && self.raw.is_empty(),
             0xde => self.english() && !self.raw.is_empty() && self.raw.len() < 64,
-            0x09 | 0x26 | 0x28 | 0x21 | 0x22 => !self.menu.is_empty(),
+            0x26 | 0x28 | 0x21 | 0x22 => !self.menu.is_empty(),
             0x1b => self.open(),
             0x08 => !self.raw.is_empty(),
             0x20 => !self.raw.is_empty() || self.need_sep,
@@ -313,13 +380,18 @@ impl Engine {
             return Action::default();
         }
         let shifted = flags & SHIFT != 0;
-        if !self.preflight(k, flags) {
-            // Finalize the existing composition without eating Return, punctuation,
-            // app shortcuts or the user's own focus/navigation key.
-            let commit = self.raw.clone();
+        if !self.handled(k, flags) {
+            let separator = self.separator(k, flags);
+            let mut commit = std::mem::take(&mut self.raw);
+            // Use the spelling the user typed, even with a suggestion selected.
+            // Return, shortcuts and navigation still pass through to the app.
+            if let Some(ch) = separator {
+                commit.push(ch);
+            }
             self.clear();
             return Action {
                 commit,
+                eaten: separator.is_some(),
                 ..Action::default()
             };
         }
@@ -327,12 +399,14 @@ impl Engine {
             eaten: true,
             ..Action::default()
         };
-        if k == 0x34 && flags & CTRL != 0 {
-            if flags & REPEAT == 0 {
-                return self.script();
-            } else {
+        if let Some(cmd) = self.command(k, flags) {
+            if flags & REPEAT != 0 {
                 return action;
             }
+            return self.run_command(cmd);
+        }
+        if self.picker.is_some() {
+            return self.picker_key(k, flags);
         }
         if !self.english() && self.options & WIDE_PUNCT != 0 {
             if let Some(p) = punctuation(k, shifted) {
@@ -344,7 +418,6 @@ impl Engine {
         }
         match k {
             0x31..=0x38 => return self.choose(self.page_start() + (k - 0x31) as usize),
-            0x09 => return self.choose(self.page_start()),
             0x26 => self.selected = self.selected.saturating_sub(1),
             0x28 => self.selected = (self.selected + 1).min(self.menu.len() - 1),
             0x21 => self.selected = self.page_start().saturating_sub(PAGE),
@@ -361,7 +434,9 @@ impl Engine {
             0x20 if self.english() => {
                 action.commit = self.english_commit(&self.raw.clone(), true, false)
             }
-            0x20 if !self.menu.is_empty() => return self.choose(self.selected),
+            0x20 if self.menu.get(self.selected).is_some_and(|c| !c.correction) => {
+                return self.choose(self.selected)
+            }
             0x20 => {
                 action.commit = self.raw.clone();
                 self.clear()

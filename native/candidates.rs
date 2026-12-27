@@ -54,7 +54,10 @@ struct List {
 }
 impl List_Impl {
     fn state(&self) -> Result<Rc<Session>> {
-        self.state.upgrade().ok_or_else(|| TF_E_DISCONNECTED.into())
+        self.state
+            .upgrade()
+            .filter(|s| s.engine.borrow().picker.is_none())
+            .ok_or_else(|| TF_E_DISCONNECTED.into())
     }
 }
 impl ITfUIElement_Impl for List_Impl {

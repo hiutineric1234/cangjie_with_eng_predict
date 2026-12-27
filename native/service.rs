@@ -1,8 +1,11 @@
 use crate::{
-    candidates, compat, edit,
+    candidates, clipboard, compat, edit,
     engine::*,
+    hotkeys::Command,
+    mode::Memory,
     panel::{Panel, Snapshot},
     setup::{self, Live},
+    tools::{ClipState, Tool},
 };
 use std::{
     cell::{Cell, RefCell},
@@ -34,10 +37,13 @@ pub struct Session {
     pub lang_sink: RefCell<Option<ITfLangBarItemSink>>,
     pub suspended: Cell<bool>,
     pub testing: Cell<bool>,
+    pub mode: Memory,
     game: bool,
     options: Cell<u32>,
     declined: Cell<bool>,
     pub outside: Cell<bool>,
+    clipboard: RefCell<Option<clipboard::Read>>,
+    generation: Cell<u64>,
 }
 impl Session {
     pub fn new() -> Self {
@@ -59,17 +65,22 @@ impl Session {
             lang_sink: RefCell::new(None),
             suspended: Cell::new(false),
             testing: Cell::new(false),
+            mode: Memory::default(),
             game: compat::host_is_league(),
             options: Cell::new(0),
             declined: Cell::new(false),
             outside: Cell::new(false),
+            clipboard: RefCell::new(None),
+            generation: Cell::new(0),
         }
     }
     pub fn has_menu(&self) -> bool {
-        !self.engine.borrow().menu.is_empty()
+        let e = self.engine.borrow();
+        e.picker.is_none() && !e.menu.is_empty()
     }
     pub fn reset_input(&self) {
         self.engine.borrow_mut().clear();
+        self.cancel_clipboard();
         candidates::end(self);
         self.hide();
     }
@@ -97,7 +108,8 @@ impl Session {
         if let Some(p) = window {
             // Never hold a RefCell borrow across a window message. Only copy
             // the visible page, including for large Quick character lists.
-            let page = Snapshot::capture(&self.engine.borrow(), flash);
+            let mut page = Snapshot::capture(&self.engine.borrow(), flash);
+            page.show_button &= self.allow_tools();
             p.show(page, self.caret.get());
         }
     }
@@ -110,15 +122,47 @@ impl Session {
         }
     }
     fn load(&self) {
-        if self.testing.get() {
+        if !self.mode.enabled() {
             return;
         }
-        let mode = self.engine.borrow().mode;
-        let new_mode = setup::read_setting(w!("Mode"), mode) & 3;
-        let new_options = setup::read_setting(w!("Options"), self.options.get());
-        self.configure(new_options, new_mode);
-        if mode != new_mode {
-            self.language_changed()
+        if !self.testing.get() {
+            self.engine.borrow_mut().hotkeys = setup::read_shortcuts();
+            self.refresh_mode(setup::read_setting(w!("Options"), self.options.get()));
+        } else {
+            self.sync_idle();
+        }
+    }
+    // Some hosts reuse a document and skip both focus notifications. Check
+    // the shared mode before starting another word, never part-way through one.
+    fn sync_idle(&self) {
+        self.refresh_mode(self.options.get());
+    }
+    fn refresh_mode(&self, options: u32) {
+        if !self.mode.enabled() || self.editing.get() {
+            return;
+        }
+        {
+            let e = self.engine.borrow();
+            if !e.raw.is_empty() || e.picker.is_some() {
+                return;
+            }
+        }
+        let new_mode = self.mode.read();
+        let changed = {
+            let e = self.engine.borrow();
+            if !e.raw.is_empty() || e.picker.is_some() || self.editing.get() {
+                return;
+            }
+            e.mode != new_mode
+        };
+        if changed || self.options.get() != options {
+            // A continuation from the previous language must not be chosen
+            // invisibly by Tab after an external change of language/script.
+            self.reset_input();
+            self.configure(options, new_mode);
+            if changed {
+                self.language_changed();
+            }
         }
     }
     pub fn configure(&self, opts: u32, mode: u32) {
@@ -128,6 +172,10 @@ impl Session {
         self.engine
             .borrow_mut()
             .config(compat::config(opts, outside), mode);
+        if self.engine.borrow().tool() != Some(Tool::Clipboard) && self.clipboard.borrow().is_some()
+        {
+            self.cancel_clipboard();
+        }
     }
     pub fn can_fallback(&self) -> bool {
         !self.outside.get()
@@ -172,6 +220,13 @@ impl Session {
             edit::locate(self, ctx);
         }
     }
+    fn focused_document(self: &Rc<Self>, ctx: &ITfContext) {
+        if self.ctx.borrow().as_ref() == Some(ctx) {
+            self.load();
+        } else {
+            self.bind(ctx);
+        }
+    }
     fn current(self: &Rc<Self>) {
         let manager = self.manager.borrow().clone();
         let ctx = unsafe {
@@ -180,11 +235,11 @@ impl Session {
                 .and_then(|d| d.GetTop().ok())
         };
         if let Some(c) = ctx {
-            self.bind(&c)
+            self.focused_document(&c)
         } else {
-            self.blur()
+            self.blur();
+            self.load()
         }
-        self.load();
     }
     pub fn select(self: &Rc<Self>, index: usize) {
         if self.suspended.get() || self.editing.get() || self.private.get() {
@@ -210,6 +265,7 @@ impl Session {
         }
     }
     pub fn change_mode(self: &Rc<Self>) {
+        self.sync_idle();
         let a = self.engine.borrow_mut().switch();
         let ctx = self.ctx.borrow().clone();
         if let Some(c) = ctx {
@@ -219,12 +275,177 @@ impl Session {
         }
     }
     fn notify_mode(&self) {
-        self.language_changed();
-        if !self.testing.get() {
-            setup::save_mode(self.engine.borrow().mode)
+        if self.mode.enabled() {
+            let mode = self.engine.borrow().mode;
+            self.mode.publish(self.id.get(), mode);
         }
+        self.language_changed();
+    }
+    pub fn tools_button(self: &Rc<Self>) {
+        let ctx = self.ctx.borrow().clone();
+        let Some(ctx) = ctx else {
+            return;
+        };
+        if !self.allow_tools()
+            || self.editing.get()
+            || !self.focused(&ctx)
+            || edit::blocked(&ctx)
+            || self.engine.borrow().options & NO_TOOLS != 0
+        {
+            return;
+        }
+        let action = self.engine.borrow_mut().run_command(Command::Menu);
+        self.apply(&ctx, action, false);
+    }
+    fn allow_tools(&self) -> bool {
+        !self.game
+            && compat::allowed(self.flags.get())
+            && !self.private.get()
+            && !self.suspended.get()
+    }
+    fn focused(&self, ctx: &ITfContext) -> bool {
+        if self.ctx.borrow().as_ref() != Some(ctx) {
+            return false;
+        }
+        if self.testing.get() {
+            return true;
+        }
+        let manager = self.manager.borrow().clone();
+        let top = unsafe {
+            manager
+                .and_then(|m| m.GetFocus().ok())
+                .and_then(|d| d.GetTop().ok())
+        };
+        top.as_ref() == Some(ctx)
+    }
+    fn cancel_clipboard(&self) {
+        self.generation.set(self.generation.get().wrapping_add(1));
+        let panel = self.panel.borrow().clone();
+        if let Some(p) = panel {
+            p.clip_timer(false);
+        }
+        // Release any WinRT objects without a borrow across a COM call.
+        let previous = self.clipboard.take();
+        drop(previous);
+    }
+    fn current_reader(&self, epoch: u64) -> bool {
+        self.generation.get() == epoch
+            && self.allow_tools()
+            && self.engine.borrow().tool() == Some(Tool::Clipboard)
+    }
+    pub fn poll_clipboard(self: &Rc<Self>) {
+        let Some(mut read) = self.clipboard.take() else {
+            return;
+        };
+        let epoch = self.generation.get();
+        if !self.current_reader(epoch) || !read.active() {
+            self.reset_input();
+            return;
+        }
+        let result = read.poll();
+        if !self.current_reader(epoch) {
+            return;
+        }
+        if let Ok(None) = result {
+            self.clipboard.replace(Some(read));
+            return;
+        }
+        self.cancel_clipboard();
+        let epoch = self.generation.get();
+        let ctx = self.ctx.borrow().clone();
+        if !ctx
+            .as_ref()
+            .is_some_and(|c| self.focused(c) && !edit::blocked(c) && edit::probe(self, c))
+            || !read.active()
+            || !self.current_reader(epoch)
+        {
+            self.reset_input();
+            return;
+        }
+        let (clips, state) = result
+            .ok()
+            .flatten()
+            .unwrap_or((vec![], ClipState::Unavailable));
+        self.engine.borrow_mut().provide_clips(clips, state);
+        self.display(false);
+    }
+    fn present_tool(self: &Rc<Self>, ctx: &ITfContext, request: Option<Tool>) -> bool {
+        // The menu is private to this popup. Never hand clipboard contents
+        // or personal phrases to an application-owned TSF candidate list.
+        candidates::end(self);
+        if request.is_some() {
+            self.cancel_clipboard();
+            if !self.allow_tools()
+                || !self.focused(ctx)
+                || edit::blocked(ctx)
+                || !edit::probe(self, ctx)
+            {
+                self.engine.borrow_mut().close_tools();
+                self.hide();
+                return false;
+            }
+            match request {
+                Some(Tool::Phrases) if !self.testing.get() => {
+                    let personal = setup::personal_phrases();
+                    self.engine.borrow_mut().provide_phrases(&personal);
+                }
+                Some(Tool::Clipboard) if self.testing.get() => {
+                    self.engine.borrow_mut().provide_clips(
+                        vec!["Sample text".into(), "一行\r\n兩行".into()],
+                        ClipState::Sample,
+                    );
+                }
+                _ => {}
+            }
+        }
+        if self.engine.borrow().picker.is_none() {
+            return false;
+        }
+        self.display(false);
+        if self.testing.get() {
+            return true;
+        }
+        let panel = self.panel.borrow().clone();
+        let Some(panel) = panel.filter(|p| p.visible()) else {
+            self.engine.borrow_mut().close_tools();
+            self.cancel_clipboard();
+            return false;
+        };
+        if request == Some(Tool::Clipboard) {
+            let epoch = self.generation.get();
+            if !self.current_reader(epoch) {
+                return true;
+            }
+            let read = clipboard::Read::begin();
+            if !self.current_reader(epoch) {
+                return true;
+            }
+            match read {
+                Ok(task) if panel.clip_timer(true) => {
+                    self.clipboard.replace(Some(task));
+                }
+                _ => {
+                    self.engine
+                        .borrow_mut()
+                        .provide_clips(vec![], ClipState::Unavailable);
+                    self.display(false);
+                }
+            }
+        }
+        true
     }
     fn apply(self: &Rc<Self>, ctx: &ITfContext, a: Action, edit_text: bool) -> bool {
+        // Finalizing the old composition can synchronously move focus.
+        // Publish the new language before the next app can request it.
+        if a.changed_mode {
+            self.notify_mode();
+        }
+        if self.engine.borrow().picker.is_some() {
+            return self.present_tool(ctx, a.request);
+        }
+        if self.clipboard.borrow().is_some() {
+            self.cancel_clipboard();
+        }
         let raw = self.engine.borrow().raw.clone();
         if edit_text && self.outside.get() && !raw.is_empty() {
             if !edit::probe(self, ctx) {
@@ -237,9 +458,6 @@ impl Session {
             if edit::write(self, ctx, &raw, &a.commit).is_err() {
                 self.reset_input();
                 edit::leave(self, ctx);
-                if a.changed_mode {
-                    self.notify_mode()
-                }
                 return false;
             }
             if self.outside.get() && !raw.is_empty() && self.engine.borrow().english() {
@@ -270,9 +488,6 @@ impl Session {
                 return false;
             }
         }
-        if a.changed_mode {
-            self.notify_mode()
-        }
         a.eaten
     }
     pub fn key(self: &Rc<Self>, ctx: &ITfContext, k: u32, f: u32, test: bool) -> bool {
@@ -282,13 +497,23 @@ impl Session {
         self.bind(ctx);
         if self.private.get() || edit::blocked(ctx) {
             self.engine.borrow_mut().cancel_shift();
+            if self.engine.borrow().picker.is_some() {
+                self.reset_input();
+            }
             return false;
         }
         if self.moved.replace(false) {
             edit::leave(self, ctx)
         }
         if f & UP == 0 {
+            if f & REPEAT == 0 {
+                self.sync_idle();
+            }
             self.engine.borrow_mut().note_down(k, f)
+        }
+        let command = self.engine.borrow().command(k, f);
+        if !self.allow_tools() && command.and_then(Command::tool).is_some() {
+            return false;
         }
         let wanted = self.engine.borrow().preflight(k, f);
         if test && wanted {
@@ -308,10 +533,13 @@ impl Session {
         if !wanted && !self.engine.borrow().open() {
             return false;
         }
+        let picking = self.engine.borrow().picker.is_some();
         let a = self.engine.borrow_mut().step(k, f);
         // No text has changed for navigation or a script preview.
-        let reformat =
-            wanted && (matches!(k, 0x21 | 0x22 | 0x26 | 0x28) || k == 0x34 && f & CTRL != 0);
+        let reformat = wanted
+            && (matches!(k, 0x21 | 0x22 | 0x26 | 0x28)
+                || command == Some(Command::Script)
+                || picking && a.commit.is_empty() && !a.changed_mode);
         self.apply(ctx, a, !reformat)
     }
 }
@@ -329,6 +557,9 @@ fn flags(lp: LPARAM, up: bool) -> u32 {
         }
         if GetKeyState(20) & 1 != 0 {
             f |= CAPS
+        }
+        if f & (CTRL | ALT) == (CTRL | ALT) && GetKeyState(0xa5) < 0 {
+            f |= ALT_GRAPH;
         }
         f
     }
@@ -366,7 +597,9 @@ impl Service_Impl {
         s.id.set(tid);
         s.flags.set(flags);
         s.suspended.set(false);
-        s.load();
+        if !s.testing.get() && flags & TF_TMF_SECUREMODE == 0 {
+            s.mode.connect(mgr);
+        }
         s.manager.replace(Some(mgr.clone()));
         let keys: ITfKeyEventSink = self.to_interface();
         unsafe {
@@ -374,6 +607,7 @@ impl Service_Impl {
                 // A private test host deliberately runs with TF_TMAE_NOACTIVATETIP.
                 // Exercise its sink directly without changing machine registration.
                 if !s.testing.get() {
+                    s.mode.disconnect();
                     s.manager.take();
                     return Err(e);
                 }
@@ -400,6 +634,7 @@ impl Service_Impl {
     fn stop(&self) {
         let s = &self.session;
         s.suspended.set(true);
+        s.mode.disconnect();
         s.blur();
         let m = s.manager.take();
         if let Some(manager) = m {
@@ -504,7 +739,7 @@ impl ITfThreadMgrEventSink_Impl for Service_Impl {
     }
     fn OnSetFocus(&self, d: Ref<ITfDocumentMgr>, _: Ref<ITfDocumentMgr>) -> Result<()> {
         if let Some(c) = d.as_ref().and_then(|m| unsafe { m.GetTop().ok() }) {
-            self.session.bind(&c)
+            self.session.focused_document(&c)
         } else {
             self.session.blur()
         }

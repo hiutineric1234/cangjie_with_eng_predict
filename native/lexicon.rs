@@ -3,11 +3,16 @@ use std::cmp::Ordering;
 use std::collections::HashSet;
 
 static DB: &[u8] = include_bytes!("../data/lexicon.bin");
+static EXTRA: &[u8] = include_bytes!("../data/suggestions.bin");
 
-fn word(at: usize) -> usize {
-    u32::from_le_bytes(DB[at..at + 4].try_into().unwrap()) as usize
+fn extra(key: &str) -> &'static str {
+    find(EXTRA, key)
 }
 pub fn lookup(key: &str) -> &'static str {
+    find(DB, key)
+}
+fn find(db: &'static [u8], key: &str) -> &'static str {
+    let word = |at: usize| u32::from_le_bytes(db[at..at + 4].try_into().unwrap()) as usize;
     let n = word(4);
     let base = 12 + n * 4;
     let mut l = 0;
@@ -15,7 +20,7 @@ pub fn lookup(key: &str) -> &'static str {
     while l < r {
         let mid = (l + r) / 2;
         let i = 8 + 4 * mid;
-        let row = &DB[base + word(i)..base + word(i + 4)];
+        let row = &db[base + word(i)..base + word(i + 4)];
         let Some(k) = row.iter().position(|&x| x == 0) else {
             return "";
         };
@@ -73,6 +78,7 @@ pub struct Candidate {
     pub source: String, // Original Chinese spelling for context and hints
     pub detail: String,
     pub literal: bool,
+    pub correction: bool,
 }
 #[derive(Default)]
 pub struct Menu {
@@ -96,6 +102,7 @@ impl Menu {
                 source: s.to_owned(),
                 detail,
                 literal,
+                correction: false,
             })
         }
     }
@@ -109,6 +116,7 @@ pub fn chinese(
     letters: bool,
     hints: bool,
     extended: bool,
+    corrections: bool,
 ) -> Vec<Candidate> {
     let mut m = Menu {
         simple,
@@ -134,6 +142,7 @@ pub fn chinese(
             }
         }
     }
+    let exact_count = m.items.len();
     let mut exact = if translations {
         lookup(&format!("T{code}"))
     } else {
@@ -160,9 +169,11 @@ pub fn chinese(
             m.add(&ch.to_string(), detail, false);
         }
     };
+    let initial_count = m.items.len();
     for item in previews.by_ref().take(4) {
         add_preview(&mut m, item);
     }
+    let preview_end = m.items.len();
     for s in exact {
         m.add(s, hint_for(s), false)
     }
@@ -182,37 +193,101 @@ pub fn chinese(
     for s in more {
         m.add(s, hint_for(s), false)
     }
+    if corrections && !explicit && m.items.len() < 256 {
+        // Keep every exact match and the first ordinary choice, as on
+        // Android. Also keep the second incomplete code (e.g. oia2 for 倉).
+        let offset = m.items.len();
+        let keep = if initial_count == 0 && preview_end >= 2 {
+            2
+        } else {
+            1
+        };
+        let insert = exact_count.max(keep).min(offset);
+        for fix in crate::correction::lookup(table, code, extended) {
+            let label = if hints {
+                format!("≈ {}", show_code(fix.code(), true))
+            } else {
+                "≈".into()
+            };
+            m.add(&fix.ch.to_string(), label, false);
+            if m.items.len() >= offset + 4 || m.items.len() >= 256 {
+                break;
+            }
+        }
+        if m.items.len() > offset {
+            for item in &mut m.items[offset..] {
+                item.correction = true;
+            }
+            m.items[insert..].rotate_left(offset - insert);
+        }
+    }
     m.items
 }
 
-pub fn chinese_next(
-    tail: &str,
-    table: char,
-    simple: bool,
-    letters: bool,
-    hints: bool,
-) -> Vec<Candidate> {
+pub fn chinese_next(tail: &str, simple: bool, hk: bool, mixed: bool) -> Vec<Candidate> {
     let mut m = Menu {
         simple,
         ..Menu::default()
     };
-    for (i, _) in tail.char_indices() {
+    if tail.is_empty() {
+        return m.items;
+    }
+    let han = |c: char| matches!(c,'㐀'..='䶿'|'一'..='鿿');
+    if tail.ends_with(|c: char| c.is_ascii_alphabetic()) {
+        // Only match an entire known English expression after Chinese.
+        if hk && mixed {
+            if let Some((_, word)) = tail.rsplit_once(han) {
+                let word = word.strip_prefix(' ').unwrap_or(word).to_ascii_lowercase();
+                for s in extra(&format!("K{word}")).split('|') {
+                    m.add(s, String::new(), false);
+                }
+            }
+        }
+        return m.items;
+    }
+    // Compute normalization once. A suffix boundary in the original need not
+    // have the same UTF-8 byte offset as the corresponding simplified form.
+    let normalized = simplify(tail);
+    // As in the Android predictor, give a complete conversational rule
+    // precedence over a rare longer dictionary fragment. For example, a
+    // leading 你 must not push 幫我 → check behind 你幫我 → 落.
+    for (i, ch) in tail.char_indices() {
+        if !han(ch) {
+            continue;
+        }
         let key = &tail[i..];
+        let local = if hk { extra(&format!("K{key}")) } else { "" };
+        let daily = extra(&format!("L{key}"));
+        for s in local.split('|').chain(daily.split('|')) {
+            if !s.is_empty() && (mixed || !s.contains(|c: char| c.is_ascii_alphabetic())) {
+                m.add(s, String::new(), false);
+            }
+        }
+        if !m.items.is_empty() {
+            break;
+        }
+    }
+    for ((i, _), (j, _)) in tail.char_indices().zip(normalized.char_indices()) {
+        let key = &tail[i..];
+        if key.starts_with(|c: char| !han(c)) {
+            continue;
+        }
         let mut next = lookup(&format!("H@{key}"));
         if next.is_empty() {
-            next = lookup(&format!("H{}", simplify(key)))
+            next = lookup(&format!("H{}", &normalized[j..]))
         }
-        for s in next.split_ascii_whitespace() {
-            m.add(
-                s,
-                if hints {
-                    hint(s, table, letters)
-                } else {
-                    String::new()
-                },
-                false,
-            );
-            if m.items.len() >= 48 {
+        let added = extra(&format!("X{key}"));
+        let mut original = next.split_ascii_whitespace();
+        let mut more = added.split('|');
+        for s in original.by_ref().take(5).chain(more.by_ref().take(4)) {
+            m.add(s, String::new(), false);
+            if m.items.len() >= 64 {
+                return m.items;
+            }
+        }
+        for s in original.chain(more) {
+            m.add(s, String::new(), false);
+            if m.items.len() >= 64 {
                 return m.items;
             }
         }
@@ -227,16 +302,27 @@ fn entry(k: &str) -> Option<(&'static str, u32)> {
 pub fn known(word: &str) -> bool {
     entry(&word.to_ascii_lowercase().replace('\'', "")).is_some()
 }
+fn english_continuations(history: &[String]) -> impl Iterator<Item = &'static str> + '_ {
+    (0..history.len()).flat_map(|i| {
+        let key = format!("N{}", history[i..].join(" "));
+        lookup(&key)
+            .split_ascii_whitespace()
+            .chain(extra(&key).split_ascii_whitespace())
+    })
+}
+fn pronoun(word: &str) -> String {
+    if word == "i" || word.starts_with("i'") {
+        format!("I{}", &word[1..])
+    } else {
+        word.to_owned()
+    }
+}
 pub fn english_next(history: &[String]) -> Vec<Candidate> {
     let mut m = Menu::default();
-    for i in 0..history.len() {
-        for word in lookup(&format!("N{}", history[i..].join(" "))).split_ascii_whitespace() {
-            let text = if word == "i" || word.starts_with("i'") {
-                format!("I{}", &word[1..])
-            } else {
-                word.to_owned()
-            };
-            m.add(&text, "Next".into(), false);
+    for word in english_continuations(history) {
+        m.add(&pronoun(word), "Next".into(), false);
+        if m.items.len() >= 64 {
+            break;
         }
     }
     m.items
@@ -375,11 +461,8 @@ pub fn english(raw: &str, history: &[String], spelling: bool) -> Vec<Candidate> 
             add(word, "", false)
         }
     }
-    if let Some(next) = english_next(history)
-        .into_iter()
-        .find(|i| i.text.to_ascii_lowercase().starts_with(&key))
-    {
-        add(&next.text, "Next", false)
+    if let Some(next) = english_continuations(history).find(|i| i.starts_with(&key)) {
+        add(&pronoun(next), "Next", false)
     }
     let mut rest = lookup(&format!("B{key}"))
         .split_ascii_whitespace()

@@ -36,8 +36,13 @@ impl ITfLangBarItem_Impl for Service_Impl {
     }
     fn GetTooltipString(&self) -> Result<BSTR> {
         let e = self.session.engine.borrow();
+        let hint = if e.hotkeys.tap_shift() && e.options & crate::engine::NO_SHIFT == 0 {
+            "    Shift"
+        } else {
+            ""
+        };
         Ok(BSTR::from(
-            format!("{} · {}    Shift", e.badge(), e.title()).as_str(),
+            format!("{} · {}{hint}", e.badge(), e.title()).as_str(),
         ))
     }
 }

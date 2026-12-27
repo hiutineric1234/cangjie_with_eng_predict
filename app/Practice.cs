@@ -23,6 +23,7 @@ namespace CangjieFlow
         IntPtr engine;
         uint trialMode;
         string written="",raw="";
+        string toolTitle="";
         int selected,count;
         readonly List<string[]> items=new List<string[]>();
         Border field;
@@ -33,17 +34,19 @@ namespace CangjieFlow
         {
             if(engine!=IntPtr.Zero)FlowFree(engine);
             engine=IntPtr.Zero;
-            written=raw=String.Empty;
+            written=raw=toolTitle=String.Empty;
             items.Clear();
             Array.Clear(buffer,0,buffer.Length);
             selected=count=0;
         }
-        void BeginPractice(uint opts,uint lang)
+        void BeginPractice(uint opts,uint lang,bool defaults=false)
         {
             DisposePractice();
-            if(FlowVersion()!=1)throw new InvalidOperationException("The keyboard and settings versions differ.");
+            if(FlowVersion()!=2)throw new InvalidOperationException("The keyboard and settings versions differ.");
             engine=FlowCreate(opts,lang);
             if(engine==IntPtr.Zero)throw new InvalidOperationException("Could not open Flow64.dll.");
+            if(!defaults && FlowSetShortcuts(engine,bindings,BindingCount)!=1)
+                throw new InvalidOperationException("Invalid shortcuts.");
             Dispatch(0);
         }
         bool Dispatch(uint key,uint flags=0)
@@ -56,6 +59,7 @@ namespace CangjieFlow
             selected=Int32.Parse(header[2]); bool eaten=header[3]=="1";
             written+=header[4];
             count=Int32.Parse(header[5]);
+            toolTitle=header[7];
             items.Clear();
             for(int i=1;i<lines.Length;i++)
                 if(lines[i].Length!=0)items.Add(lines[i].Split('\t'));
@@ -80,18 +84,20 @@ namespace CangjieFlow
         {
             // Samples intentionally use fixed defaults so the shortcut examples
             // can always be tried, including with predictions switched off.
-            BeginPractice(0,(mode&2)|(demo>=2?1u:0u));
+            BeginPractice(0,(mode&2)|(demo==2||demo==3?1u:0u),true);
             if(demo==0)PressText("on");
             if(demo==1)PressText("onf ");
             if(demo==2)PressText("git");
             if(demo==3)PressText("simlar");
+            if(demo==4)PressText("onr");
+            if(demo==5)Dispatch(0xba,2);
             PaintTrial();
             field.Focus();
         }
-        void TrialAction(uint command)
+        void TrialAction(uint command,uint flags=0)
         {
             if(command==514)BeginPractice(options,mode);
-            else Dispatch(command);
+            else Dispatch(command,flags);
             PaintTrial();
             field.Focus();
         }
@@ -101,7 +107,7 @@ namespace CangjieFlow
             languageButton=ButtonOf("EN",delegate {TrialAction(512);},Teal,White);
             scriptButton=ButtonOf("繁體",delegate {TrialAction(513);},Paper,Teal,Line);
             var clear=ButtonOf(T("Clear & reset","清除並重設"),delegate{TrialAction(514);},White,Muted,Line,13);
-            var tools=Pair(Row(languageButton,Gap(scriptButton,8),Gap(KeyCap("Shift"),14),
+            var tools=Pair(Row(languageButton,Gap(scriptButton,8),Gap(KeyCap(BindingText(LanguageKey)),14),
                  Gap(Text(T("Switch language","切換中英"),13,Muted),7)),clear);
             result=Text("",22,Ink);
             result.LineHeight=33;
@@ -126,15 +132,16 @@ namespace CangjieFlow
             body.Children.Add(Gap(Text(T("Try an example with default settings","以預設設定試試以下例子"),13,Muted,true),2,18,0,8));
             var grid=new UniformGrid {Columns=2};
             string[] examples={T("on    ·    Find 你","on    ·    預測「你」"),T("你    →    好    →    嗎","你    →    好    →    嗎"),
-                T("git    +    Enter","git    +    Enter"),T("simlar    +    Tab","simlar    +    Tab")};
-            for(int i=0;i<4;i++)
+                T("git    +    Enter","git    +    Enter"),T("simlar    +    Tab","simlar    +    Tab"),
+                T("onr    →    你  ≈  ONF","onr    →    你  ≈  ONF"),T("Ctrl + ;    ·    Quick tools","Ctrl + ;    ·    快選工具")};
+            for(int i=0;i<examples.Length;i++)
             {
                 int j=i;
                 grid.Children.Add(Gap(ButtonOf(examples[i],delegate{Example(j);},White,Teal,Line),i%2==0?0:4,0,i%2==0?4:0,7));
             }
             body.Children.Add(grid);
-            Note(T("Tab chooses the first suggestion. Enter keeps your spelling. Clear & reset loads your own settings.",
-                "Tab 選第一項，Enter 保留原來拼字。「清除並重設」會載入你的設定。"));
+            Note(T("Clear & reset restores your shortcuts after an example. Practice uses sample clipboard text and built-in phrases.",
+                "試用例子後，按「清除並重設」載入你的快捷鍵。試打區只使用剪貼簿範例和內置常用語。"));
             PaintTrial();
             field.Loaded+=delegate{if(page==Practice)field.Focus();};
         }
@@ -148,7 +155,11 @@ namespace CangjieFlow
             scriptButton.Content=simplified?"简体":"繁體";
             scriptButton.IsEnabled=!en;
             string last=written;
-            if(last.Length>90)last="…"+last.Substring(last.Length-90).TrimStart('\n');
+            if(last.Length>90) {
+                int start=last.Length-90;
+                if(Char.IsLowSurrogate(last[start]))start++;
+                last="…"+last.Substring(start).TrimStart('\n');
+            }
             int split=last.LastIndexOf('\n',Math.Max(0,last.Length-2));
             if(last.Length>0 && split>=0)last=last.Substring(split+1);
             result.Inlines.Clear();
@@ -157,8 +168,9 @@ namespace CangjieFlow
             if(field.IsKeyboardFocused)result.Inlines.Add(new Run("│"){Foreground=C(accent)});
             if(written.Length==0 && raw.Length==0)
                 result.Inlines.Add(new Run(T("Type here…","在這裏試打…")){Foreground=C(Muted),FontSize=17});
-            kind.Text=count==0?T("Suggestions will appear here","候選字會在這裏顯示"):
-                (raw==""?T("Next suggestions","聯想字"):T("Suggestions","候選字"))+
+            kind.Text=(toolTitle!=""?toolTitle+(count==0?T("    No matches","    沒有結果"):""):
+                count==0?T("Suggestions will appear here","候選字會在這裏顯示"):
+                raw==""?T("Next suggestions","聯想字"):T("Suggestions","候選字"))+
                 (count>8?"    "+(1+selected/8)+" / "+((count+7)/8):"");
             results.Children.Clear();
             if(count==0)return;
@@ -183,7 +195,7 @@ namespace CangjieFlow
                 hint.MaxWidth=113;
                 hint.TextWrapping=TextWrapping.NoWrap;hint.TextTrimming=TextTrimming.CharacterEllipsis;
                 var cell=Pair(Pair(num,word,false),Gap(hint,6));
-                var b=ButtonOf(cell,delegate{TrialAction((uint)index+256);},active?(en?"#E7EFFD":Tint):White);
+                var b=ButtonOf(cell,delegate{TrialAction(516,(uint)index);},active?(en?"#E7EFFD":Tint):White);
                 b.Focusable=false;
                 b.Padding=new Thickness(10,5,10,6);
                 b.HorizontalContentAlignment=HorizontalAlignment.Stretch;
@@ -202,6 +214,7 @@ namespace CangjieFlow
             uint flags=((m&ModifierKeys.Shift)!=0?1u:0u)|((m&ModifierKeys.Control)!=0?2u:0u)|
                 ((m&ModifierKeys.Alt)!=0?4u:0u)|((m&ModifierKeys.Windows)!=0?8u:0u)|
                 (Keyboard.IsKeyToggled(Key.CapsLock)?16u:0u)|(a.IsUp?32u:0u)|(a.IsRepeat?64u:0u);
+            if((flags&6)==6 && Keyboard.IsKeyDown(Key.RightAlt))flags|=128;
             bool eaten=Dispatch(k,flags);
             if(!eaten && a.IsDown && (flags&14)==0)
             {
@@ -226,7 +239,7 @@ namespace CangjieFlow
                     }
                 }
             }
-            if(written.Length>1024)written=written.Substring(512);
+            if(written.Length>1024)written=written.Substring(Char.IsLowSurrogate(written[512])?513:512);
             if(eaten)a.Handled=true;
             if(eaten||a.IsDown)PaintTrial();
         }
@@ -248,6 +261,60 @@ namespace CangjieFlow
             TrialAction(513);
             PressText("oiar grmbc ");
             if(written!="similar 仓颉")throw new Exception("Conversion failed");
+            BeginPractice(0,0,true);
+            PressText("you");
+            Dispatch(16);
+            if(!Dispatch(16,32)||trialMode!=1||written!="you"||raw!=""||items.Count!=0)
+                throw new Exception("Shift must keep the letters and switch to English");
+            BeginPractice(0,1,true);
+            PressText("google");
+            if(!Dispatch(0xbe)||written!="google."||raw!="")throw new Exception("Period ordering failed");
+            PressText("com");
+            if(Dispatch(13)||written!="google.com")throw new Exception("Address entry failed");
+            Example(4);
+            if(items[1][0]!="你" || !items[1][1].Contains("ONF"))throw new Exception("Cangjie recovery failed");
+            TrialAction(516,1);
+            if(written!="你")throw new Exception("Explicit correction failed");
+            Example(5);
+            if(toolTitle.Length==0 || items.Count!=5)throw new Exception("Tools failed");
+            TrialAction(516,0);
+            if(items[0][0]!="Cangjie Flow")throw new Exception("Sample clipboard failed");
+            TrialAction(9);
+            if(written!="Cangjie Flow")throw new Exception("Sample paste failed");
+            ShowPage(QuickTools);
+            phraseBox.Text="常用句\r\n常用句\r\nSecond";
+            if(!savePhrases.IsEnabled)throw new Exception("Phrase editing failed");
+            StorePhrases();
+            if(savedPhrases!="常用句\r\nSecond")throw new Exception("Phrase list failed");
+            phraseBox.Text=new String('a',121);
+            if(savePhrases.IsEnabled)throw new Exception("Length validation failed");
+            phraseBox.Text="";
+            StorePhrases();
+            for(int i=1;i<=5;i++)
+            {
+                PreviewTool(i);
+                if(toolTitle=="" || items.Count==0)throw new Exception("Picker preview failed");
+                if(i==3){
+                    PressText("heart");
+                    TrialAction(516,0);
+                    if(written!="❤️")throw new Exception("Emoji failed");
+                }
+                ShowPage(QuickTools);
+            }
+            ShowPage(Shortcuts);
+            Record(3);
+            if(Assign(3,bindings[2]))throw new Exception("Conflicting shortcuts accepted");
+            if(Assign(3,(ushort)'A'))throw new Exception("Unmodified text shortcut accepted");
+            if(!Assign(3,0x71))throw new Exception("F2 key not saved");
+            if(!Assign(LanguageKey,0x24c) || !Assign(FirstKey,0x72))throw new Exception("Binding changes failed");
+            ShowPage(Practice);
+            if(Dispatch(69,6))throw new Exception("Old emoji key still active");
+            if(!Dispatch(0x71) || items[0][0]!="😂")throw new Exception("Remapped picker key failed");
+            if(!Dispatch(0x72) || written!="😂")throw new Exception("Remapped first item failed");
+            if(!Dispatch(76,2) || trialMode!=1)throw new Exception("Remapped language key failed");
+            ShowPage(Shortcuts);
+            if(!Assign(3,0) || bindings[3]!=0)throw new Exception("Clearing binding failed");
+            if(!StoreBindings(DefaultBindings()))throw new Exception("Resetting bindings failed");
             ShowPage(Typing);
             Change(1,1,true);
             Change(3,2);

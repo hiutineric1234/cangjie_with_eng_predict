@@ -1,0 +1,19 @@
+{
+  "rows": 236645,
+  "bytes": 5930438,
+  "sha256": "291a653aa38a26211b7aae3335eebefe80ed88247ef5f4e0ac198ddf5b7be1bb",
+  "before": {
+    "chineseContexts": 110212,
+    "chinesePairs": 208642,
+    "englishContexts": 13177,
+    "englishPairs": 26586
+  },
+  "after": {
+    "chineseContexts": 285600,
+    "chinesePairs": 618563,
+    "englishContexts": 32206,
+    "englishPairs": 67349
+  },
+  "hongKongRules": 276,
+  "dailyRules": 189
+}

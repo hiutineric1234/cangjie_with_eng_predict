@@ -4,10 +4,11 @@ version = 4
 
 [[package]]
 name = "cangjie-flow"
-version = "0.1.0"
+version = "0.2.2"
 dependencies = [
  "windows",
  "windows-core",
+ "windows-future",
 ]
 
 [[package]]

@@ -70,8 +70,9 @@ if __name__ == '__main__':
     else:
         n = sum(1 for _ in read(args.binary))
         digest = hashlib.sha256(args.binary.read_bytes()).hexdigest()
-        if args.binary == DEFAULT:
-            info = json.loads(DEFAULT.with_name('manifest.json').read_text())
+        manifest = {DEFAULT:'manifest.json', DEFAULT.with_name('suggestions.bin'):'suggestions.json'}
+        if args.binary.resolve() in manifest:
+            info = json.loads(DEFAULT.with_name(manifest[args.binary.resolve()]).read_text())
             if info['rows'] != n or info['sha256'] != digest:
-                raise ValueError('Data do not match data/manifest.json')
+                raise ValueError(f'Unexpected rows or digest for {args.binary.name}')
         print(f'Validated {n:,} entries ({digest})')

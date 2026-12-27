@@ -1,10 +1,11 @@
 //! Non-activating, per-thread window. Rendering is local and double buffered.
 //! A mode toast and the next candidate list reuse the same window.
 use crate::{
-    engine::{Engine, OPAQUE, PAGE},
+    engine::{Engine, NO_TOOLS, OPAQUE, PAGE},
     lexicon,
     service::Session,
     setup,
+    tools::Tool,
 };
 use std::{
     cell::{Cell, RefCell},
@@ -21,6 +22,7 @@ use windows::{
 };
 
 const EXPIRE: usize = 0x43;
+const READ_CLIPS: usize = 0x44;
 fn rect(l: i32, t: i32, r: i32, b: i32) -> RECT {
     RECT {
         left: l,
@@ -92,6 +94,9 @@ pub struct Snapshot {
     start: usize,
     flash: bool,
     options: u32,
+    tool: Option<Tool>,
+    footer: &'static str,
+    pub show_button: bool,
 }
 impl Snapshot {
     pub fn capture(e: &Engine, flash: bool) -> Self {
@@ -103,6 +108,8 @@ impl Snapshot {
             } else {
                 "繁體中文".into()
             }
+        } else if let Some(title) = e.tool_header() {
+            title
         } else if e.raw.is_empty() {
             if e.english() {
                 "Next word".into()
@@ -121,7 +128,7 @@ impl Snapshot {
             .iter()
             .skip(e.page_start())
             .take(PAGE)
-            .map(|c| (c.text.clone(), c.detail.clone()))
+            .map(|c| (c.text.clone(), e.detail(c)))
             .collect();
         let page = if e.menu.len() > PAGE {
             format!("{}/{}", e.selected / PAGE + 1, e.menu.len().div_ceil(PAGE))
@@ -137,6 +144,13 @@ impl Snapshot {
             start: e.page_start(),
             flash,
             options: e.options,
+            tool: e.tool(),
+            footer: e
+                .picker
+                .as_ref()
+                .map(|p| p.footer(e.english(), e.menu.is_empty()))
+                .unwrap_or(""),
+            show_button: !flash && e.options & NO_TOOLS == 0,
         }
     }
 }
@@ -155,6 +169,9 @@ struct Scene {
     height: i32,
     top: i32,
     row: i32,
+    tool: Option<Tool>,
+    footer: &'static str,
+    show_button: bool,
 }
 impl Scene {
     fn layout(snapshot: Snapshot, dpi: i32, system: bool, allow_glass: bool) -> Self {
@@ -167,6 +184,9 @@ impl Scene {
             start,
             flash,
             options,
+            tool,
+            footer,
+            show_button,
         } = snapshot;
         let scale = dpi.clamp(96, 384)
             * match (options >> 12) & 3 {
@@ -184,8 +204,22 @@ impl Scene {
         let glass = allow_glass && options & OPAQUE == 0;
         let row = px(36);
         let top = px(42);
-        let width = px(if flash { 150 } else { 332 });
-        let height = top + row * rows.len() as i32 + if flash { 0 } else { px(6) };
+        let width = px(if flash {
+            150
+        } else if tool.is_some() {
+            376
+        } else {
+            332
+        });
+        let height = top
+            + row * rows.len() as i32
+            + if flash {
+                0
+            } else if tool.is_some() {
+                px(36)
+            } else {
+                px(6)
+            };
         Self {
             badge,
             title,
@@ -201,6 +235,9 @@ impl Scene {
             height,
             top,
             row,
+            tool,
+            footer,
+            show_button,
         }
     }
     fn px(&self, x: i32) -> i32 {
@@ -217,10 +254,20 @@ impl Scene {
             None
         }
     }
+    fn tool_button(&self, x: i32, y: i32) -> bool {
+        self.show_button
+            && y >= 0
+            && y < self.top
+            && x >= self.width - self.px(43)
+            && x < self.width
+    }
 }
 struct Font(HFONT);
 impl Font {
     fn new(size: i32, weight: i32) -> Self {
+        Self::named(size, weight, w!("Microsoft JhengHei UI"))
+    }
+    fn named(size: i32, weight: i32, name: PCWSTR) -> Self {
         unsafe {
             Self(CreateFontW(
                 -size,
@@ -236,7 +283,7 @@ impl Font {
                 CLIP_DEFAULT_PRECIS,
                 CLEARTYPE_QUALITY,
                 0,
-                w!("Microsoft JhengHei UI"),
+                name,
             ))
         }
     }
@@ -327,6 +374,78 @@ unsafe fn frost(dc: HDC, s: &Scene) {
         if s.dark { 0x36504c } else { 0xb2cec6 },
     );
 }
+// Only the emoji picker creates a software Direct2D target. Use Windows'
+// own colour emoji font. Any failure leaves the ordinary GDI fallback.
+unsafe fn color_emoji(dc: HDC, s: &Scene) -> Result<()> {
+    use windows::Win32::Graphics::{
+        Direct2D::{Common::*, *},
+        DirectWrite::*,
+        Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM,
+    };
+    if s.rows.is_empty() {
+        return Ok(());
+    }
+    let d2: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
+    let dw: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
+    let target = d2.CreateDCRenderTarget(&D2D1_RENDER_TARGET_PROPERTIES {
+        r#type: D2D1_RENDER_TARGET_TYPE_SOFTWARE,
+        pixelFormat: D2D1_PIXEL_FORMAT {
+            format: DXGI_FORMAT_B8G8R8A8_UNORM,
+            alphaMode: D2D1_ALPHA_MODE_IGNORE,
+        },
+        dpiX: 96.,
+        dpiY: 96.,
+        ..Default::default()
+    })?;
+    let column = rect(
+        s.px(38),
+        s.top,
+        s.px(90),
+        s.top + s.row * s.rows.len() as i32,
+    );
+    target.BindDC(dc, &column)?;
+    let format = dw.CreateTextFormat(
+        w!("Segoe UI Emoji"),
+        None,
+        DWRITE_FONT_WEIGHT_NORMAL,
+        DWRITE_FONT_STYLE_NORMAL,
+        DWRITE_FONT_STRETCH_NORMAL,
+        s.px(22) as f32,
+        w!("en-US"),
+    )?;
+    format.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)?;
+    format.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER)?;
+    format.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
+    let gray = if s.dark { 0.93 } else { 0.14 };
+    let brush = target.CreateSolidColorBrush(
+        &D2D1_COLOR_F {
+            r: gray,
+            g: gray,
+            b: gray,
+            a: 1.,
+        },
+        None,
+    )?;
+    target.BeginDraw();
+    for (n, (word, _)) in s.rows.iter().enumerate() {
+        let y = s.row * n as i32;
+        let area = D2D_RECT_F {
+            left: 0.,
+            top: y as f32,
+            right: (column.right - column.left) as f32,
+            bottom: (y + s.row) as f32,
+        };
+        target.DrawText(
+            &word.encode_utf16().collect::<Vec<_>>(),
+            &format,
+            &area,
+            &brush,
+            D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT | D2D1_DRAW_TEXT_OPTIONS_CLIP,
+            DWRITE_MEASURING_MODE_NATURAL,
+        );
+    }
+    target.EndDraw(None, None)
+}
 unsafe fn render(dc: HDC, s: &Scene) {
     let p = |x| s.px(x);
     let (w, h) = (s.width, s.height);
@@ -338,6 +457,8 @@ unsafe fn render(dc: HDC, s: &Scene) {
     let small = Font::new(p(13), 500);
     let normal = Font::new(p(16), 500);
     let strong = Font::new(p(18), 600);
+    let emoji =
+        (s.tool == Some(Tool::Emoji)).then(|| Font::named(p(23), 400, w!("Segoe UI Emoji")));
     let backup = SaveDC(dc);
     SelectObject(dc, GetStockObject(NULL_PEN));
     SelectObject(dc, GetStockObject(DC_BRUSH));
@@ -360,13 +481,28 @@ unsafe fn render(dc: HDC, s: &Scene) {
     let area = rect(p(9), p(7), p(45), s.top - p(7));
     round(dc, area, p(12), tag);
     label(dc, s.badge, area, tag_text, &normal, DT_CENTER);
+    let end = if s.show_button { w - p(36) } else { w };
+    if s.show_button {
+        let button = rect(w - p(38), p(7), w - p(9), s.top - p(7));
+        round(dc, button, p(12), highlight);
+        if s.tool == Some(Tool::Home) {
+            label(dc, "×", button, accent, &strong, DT_CENTER);
+        } else {
+            for dx in [30, 22] {
+                for dy in [14, 22] {
+                    let (x, y) = (w - p(dx), p(dy));
+                    round(dc, rect(x, y, x + p(6), y + p(6)), p(3), accent);
+                }
+            }
+        }
+    }
     label(
         dc,
         &s.title,
         rect(
             p(55),
             0,
-            w - p(if s.page.is_empty() { 8 } else { 62 }),
+            end - p(if s.page.is_empty() { 8 } else { 62 }),
             s.top,
         ),
         ink,
@@ -377,7 +513,7 @@ unsafe fn render(dc: HDC, s: &Scene) {
         label(
             dc,
             &s.page,
-            rect(w - p(62), 0, w - p(14), s.top),
+            rect(end - p(62), 0, end - p(12), s.top),
             muted,
             &small,
             DT_RIGHT,
@@ -419,19 +555,27 @@ unsafe fn render(dc: HDC, s: &Scene) {
                 &small,
                 DT_CENTER,
             );
-            let boundary = if hint.is_empty() {
+            let boundary = if emoji.is_some() {
+                p(92)
+            } else if hint.is_empty() {
                 w - p(14)
             } else {
                 (p(48 + word.chars().count() as i32 * 19)).clamp(p(112), w - p(94))
             };
-            label(
-                dc,
-                word,
-                rect(p(40), y, boundary, y + s.row),
-                if active { accent } else { ink },
-                &strong,
-                DT_LEFT,
-            );
+            if emoji.is_none() {
+                label(
+                    dc,
+                    word,
+                    rect(p(40), y, boundary, y + s.row),
+                    if active { accent } else { ink },
+                    if matches!(s.tool, Some(Tool::Phrases | Tool::Clipboard | Tool::Date)) {
+                        &normal
+                    } else {
+                        &strong
+                    },
+                    DT_LEFT,
+                );
+            }
             if !hint.is_empty() {
                 label(
                     dc,
@@ -439,10 +583,37 @@ unsafe fn render(dc: HDC, s: &Scene) {
                     rect(boundary + p(3), y, w - p(16), y + s.row),
                     muted,
                     &small,
-                    DT_RIGHT,
+                    if emoji.is_some() { DT_LEFT } else { DT_RIGHT },
                 );
             }
         }
+    }
+    if let Some(font) = emoji {
+        if color_emoji(dc, s).is_err() {
+            for (n, (word, _)) in s.rows.iter().enumerate() {
+                let y = s.top + n as i32 * s.row;
+                label(
+                    dc,
+                    word,
+                    rect(p(38), y, p(90), y + s.row),
+                    ink,
+                    &font,
+                    DT_CENTER,
+                );
+            }
+        }
+    }
+    if !s.footer.is_empty() {
+        let y = h - p(34);
+        fill(dc, rect(p(10), y, w - p(10), y + 1), line);
+        label(
+            dc,
+            s.footer,
+            rect(p(14), y, w - p(14), h - p(1)),
+            muted,
+            &small,
+            DT_CENTER,
+        );
     }
     let _ = RestoreDC(dc, backup);
 }
@@ -526,10 +697,24 @@ impl Panel {
         if !h.is_invalid() {
             unsafe {
                 let _ = KillTimer(Some(h), EXPIRE);
+                let _ = KillTimer(Some(h), READ_CLIPS);
                 let _ = ShowWindow(h, SW_HIDE);
             }
         }
         self.scene.take();
+    }
+    pub fn clip_timer(&self, enabled: bool) -> bool {
+        let h = self.hwnd.get();
+        if h.is_invalid() {
+            return false;
+        }
+        unsafe {
+            if enabled {
+                return SetTimer(Some(h), READ_CLIPS, 20, None) != 0;
+            }
+            let _ = KillTimer(Some(h), READ_CLIPS);
+        }
+        true
     }
     pub fn show(&self, page_snapshot: Snapshot, caret: Option<RECT>) {
         let h = self.hwnd.get();
@@ -615,6 +800,12 @@ unsafe extern "system" fn proc_window(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
         }
         WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
         WM_ERASEBKGND => return LRESULT(1),
+        WM_TIMER if w.0 == READ_CLIPS => {
+            if let Some(s) = p.parent.upgrade() {
+                s.poll_clipboard();
+            }
+            return LRESULT(0);
+        }
         WM_TIMER if w.0 == EXPIRE => {
             let flash = p.scene.borrow().as_ref().is_some_and(|s| s.flash);
             if flash {
@@ -624,6 +815,18 @@ unsafe extern "system" fn proc_window(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
         }
         WM_LBUTTONUP => {
             let y = (l.0 >> 16) as i16 as i32;
+            let x = l.0 as i16 as i32;
+            let tools = p
+                .scene
+                .borrow()
+                .as_ref()
+                .is_some_and(|s| s.tool_button(x, y));
+            if tools {
+                if let Some(s) = p.parent.upgrade() {
+                    s.tools_button();
+                }
+                return LRESULT(0);
+            }
             let index = p.scene.borrow().as_ref().and_then(|s| s.hit(y));
             if let (Some(i), Some(s)) = (index, p.parent.upgrade()) {
                 s.select(i);
@@ -721,12 +924,33 @@ fn paint_private_surfaces() {
         ("cangjie", 0, "ON", false),
         ("simple", 2, "OIAR", true),
         ("english", 1, "SIMLAR", false),
+        ("correction", 0, "ONR", false),
+        ("tools", 0, "#", false),
+        ("emoji", 1, "#E", true),
+        ("emoji-search", 0, "#ELOVE", false),
+        ("phrases", 0, "#P", true),
+        ("clipboard", 1, "#V", false),
+        ("associations", 0, "ONF ", true),
         ("flash-en", 1, "", true),
         ("flash-zh", 0, "", false),
     ] {
         let mut e = Engine::new(0, mode);
         for k in keys.bytes() {
-            e.step(k as u32, 0);
+            if k == b'#' {
+                e.step(0xba, crate::engine::CTRL);
+            } else {
+                e.step(k as u32, 0);
+            }
+        }
+        if e.tool() == Some(Tool::Clipboard) {
+            e.provide_clips(
+                vec![
+                    "Cangjie Flow".into(),
+                    "Hello, Hong Kong!".into(),
+                    "一行\r\n兩行".into(),
+                ],
+                crate::tools::ClipState::Sample,
+            );
         }
         let scene = Scene::layout(Snapshot::capture(&e, keys.is_empty()), 120, dark, true);
         let (w, h) = (scene.width, scene.height);
@@ -735,6 +959,8 @@ fn paint_private_surfaces() {
             if scene.flash { None } else { Some(0) }
         );
         assert_eq!(scene.hit(1), None);
+        assert_eq!(scene.tool_button(w - 12, 12), !scene.flash);
+        assert!(!scene.tool_button(w - 12, scene.top + 1));
         assert_eq!(scene.hit(h + 1), None);
         unsafe {
             let dc = CreateCompatibleDC(None);

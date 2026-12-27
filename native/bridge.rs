@@ -1,6 +1,8 @@
 //! The separate settings app uses a private instance of the same engine.
 //! It can preview a key without registering an IME or touching another app.
 use crate::engine::*;
+use crate::hotkeys::{Hotkeys, COMMANDS, COUNT, DEFAULTS};
+use crate::tools::{ClipState, Tool};
 use std::fmt::Write;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
@@ -14,8 +16,37 @@ pub unsafe extern "system" fn FlowFree(p: *mut Engine) {
         drop(Box::from_raw(p));
     }
 }
+/// Get the default (binding == u32::MAX), or validate a proposed binding.
+#[no_mangle]
+pub extern "system" fn FlowShortcut(index: u32, binding: u32) -> i32 {
+    let Some(&cmd) = COMMANDS.get(index as usize) else {
+        return -1;
+    };
+    if binding == u32::MAX {
+        return DEFAULTS[index as usize] as i32;
+    }
+    if binding <= u16::MAX as u32 && cmd.accepts(binding as u16) {
+        1
+    } else {
+        0
+    }
+}
+#[no_mangle]
+pub unsafe extern "system" fn FlowSetShortcuts(p: *mut Engine, keys: *const u16, n: u32) -> i32 {
+    if p.is_null() || keys.is_null() || n as usize != COUNT {
+        return -1;
+    }
+    let map = std::ptr::read_unaligned(keys.cast::<[u16; COUNT]>());
+    let Some(bindings) = Hotkeys::parse(map) else {
+        return 0;
+    };
+    (*p).cancel_shift();
+    (*p).hotkeys = bindings;
+    1
+}
 /// 0 = refresh, 1..255 = virtual key, 256..511 = choose by index,
-/// 512 = Chinese/English, 513 = script, 514 = clear, 515 = set options.
+/// 512 = Chinese/English, 513 = script, 514 = clear, 515 = set options,
+/// 516 = choose absolute index, 517 = open a picker by index for practice.
 #[no_mangle]
 pub unsafe extern "system" fn FlowDispatch(
     p: *mut Engine,
@@ -43,20 +74,37 @@ pub unsafe extern "system" fn FlowDispatch(
                 e.config(flags, e.mode);
                 Action::default()
             }
+            516 => e.choose(flags as usize),
+            517 => match COMMANDS.get(flags as usize).and_then(|c| c.tool()) {
+                Some(tool) => e.open_tool(tool),
+                None => return -1,
+            },
             _ => return -1,
         };
+        // Practice never requests the system clipboard or saved personal text.
+        if a.request == Some(Tool::Clipboard) {
+            e.provide_clips(
+                vec![
+                    "Cangjie Flow".into(),
+                    "你好，香港！".into(),
+                    "Quick tools".into(),
+                ],
+                ClipState::Sample,
+            );
+        }
         let mut s = format!(
-            "{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
             e.mode,
             e.raw,
             e.selected,
             u8::from(a.eaten),
             a.commit,
             e.menu.len(),
-            e.title()
+            e.title(),
+            e.tool_header().unwrap_or_default()
         );
         for item in e.menu.iter().skip(e.page_start()).take(PAGE) {
-            let _ = writeln!(s, "{}\t{}", item.text, item.detail);
+            let _ = writeln!(s, "{}\t{}", item.text, e.detail(item));
         }
         let mut n = 0;
         for ch in s.encode_utf16() {

@@ -50,18 +50,59 @@ pub fn read_setting(name: PCWSTR, fallback: u32) -> u32 {
         fallback
     }
 }
-pub fn save_mode(mode: u32) {
-    // Values contain only language/script bits. No typing, window identifiers
-    // or history leave the edit session. Sandboxed apps may deny this write.
+pub fn read_shortcuts() -> crate::hotkeys::Hotkeys {
+    let mut keys = [0u16; crate::hotkeys::COUNT];
+    let size = std::mem::size_of_val(&keys) as u32;
+    let mut bytes = size;
+    let ok = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            PREFS,
+            w!("Shortcuts"),
+            RRF_RT_REG_BINARY,
+            None,
+            Some(keys.as_mut_ptr().cast()),
+            Some(&mut bytes),
+        )
+    };
+    if ok.is_ok() && bytes == size {
+        return crate::hotkeys::Hotkeys::parse(keys).unwrap_or_default();
+    }
+    crate::hotkeys::Hotkeys::default()
+}
+/// Read only after the user opens Phrases. The keyboard never writes this.
+pub fn personal_phrases() -> String {
+    let mut data = vec![0u16; 6144];
+    let mut bytes = (data.len() * 2) as u32;
+    let ok = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            PREFS,
+            w!("QuickPhrases"),
+            RRF_RT_REG_SZ,
+            None,
+            Some(data.as_mut_ptr().cast()),
+            Some(&mut bytes),
+        )
+    };
+    if ok.is_err() || bytes < 2 || bytes as usize > data.len() * 2 {
+        return String::new();
+    }
+    data.truncate(bytes as usize / 2 - 1);
+    String::from_utf16(&data).unwrap_or_default()
+}
+pub fn save_mode(mode: u32) -> bool {
+    // Only the two mode bits and their revision. Sandboxed apps may deny this.
     unsafe {
-        let _ = RegSetKeyValueW(
+        RegSetKeyValueW(
             HKEY_CURRENT_USER,
             PREFS,
             w!("Mode"),
             REG_DWORD.0,
             Some((&mode as *const u32).cast()),
             4,
-        );
+        )
+        .is_ok()
     }
 }
 pub fn module() -> Result<HMODULE> {

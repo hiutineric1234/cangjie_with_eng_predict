@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -16,9 +17,11 @@ namespace CangjieFlow
     internal sealed partial class Settings : Shell
     {
         const string KeyPath=@"Software\CangjieFlow";
+        [DllImport("Flow64.dll")] static extern uint FlowReadMode();
+        [DllImport("Flow64.dll")] static extern int FlowSaveMode(uint value);
         const string Product="Cangjie Flow · 倉頡";
         const string InstallKey=@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\CangjieFlow";
-        const int Typing=0,Chinese=1,English=2,Appearance=3,Compatibility=4,Practice=5,Guide=6;
+        const int Typing=0,Chinese=1,English=2,Appearance=3,Compatibility=4,Shortcuts=5,QuickTools=6,Practice=7,Guide=8;
         readonly bool preview;
         bool installed;
         uint options,mode;
@@ -26,15 +29,17 @@ namespace CangjieFlow
         StackPanel body;
         ScrollViewer scroll;
         TextBlock status;
-        readonly string[] enNames={"Typing","Chinese","English","Appearance","Compatibility","Try typing","Quick guide"};
-        readonly string[] zhNames={"輸入設定","中文","英文","外觀","相容模式","試打區","快速指南"};
-        readonly string[] glyphs={"\uE765","\uE8C1","\uE8D2","\uE790","\uE7FC","\uE70F","\uE82D"};
+        readonly string[] enNames={"Typing","Chinese","English","Appearance","Compatibility","Shortcuts","Quick tools","Try typing","Quick guide"};
+        readonly string[] zhNames={"輸入設定","中文","英文","外觀","相容模式","快捷鍵","快選工具","試打區","快速指南"};
+        readonly string[] glyphs={"\uE765","\uE8C1","\uE8D2","\uE790","\uE7FC","\uE92E","\uECA5","\uE70F","\uE82D"};
         readonly string[] enSub={
             "Choose how you switch languages and write Chinese.",
             "Choose what appears as you build a character or phrase.",
             "Suggestions change your spelling only when you select one.",
             "Personalize the candidate window and its mode indicator.",
             "Choose where unfinished Cangjie codes appear in other apps.",
+            "Choose your own keys for typing and each quick tool.",
+            "Open the menu from the four squares in the candidate window.",
             "Practice with the offline engine. Changes here stay in this window.",
             "Use the keyboard in Windows and keep your other keyboards available."};
         readonly string[] zhSub={
@@ -43,6 +48,8 @@ namespace CangjieFlow
             "只有主動選取建議時才會更改拼字。",
             "調整候選視窗及中英文模式提示。",
             "選擇在其他程式輸入倉頡碼時，如何顯示未完成的輸入。",
+            "自訂切換中英、選字及每項快選工具的按鍵。",
+            "點選候選視窗右上角的四格圖示，即可開啟快選選單。",
             "使用離線引擎試打。這裏的切換只影響試打區。",
             "在 Windows 使用倉頡，亦可隨時切回其他鍵盤。"};
 
@@ -56,8 +63,15 @@ namespace CangjieFlow
             if(preview)return;
             try
             {
-                using(var key=Registry.CurrentUser.CreateSubKey(KeyPath))
-                    key.SetValue(name,unchecked((int)n),RegistryValueKind.DWord);
+                if(name=="Mode")
+                {
+                    if(FlowSaveMode(n)!=1)throw new IOException(T("Windows could not save the language.","Windows 未能儲存輸入模式。"));
+                }
+                else
+                {
+                    using(var key=Registry.CurrentUser.CreateSubKey(KeyPath))
+                        key.SetValue(name,unchecked((int)n),RegistryValueKind.DWord);
+                }
                 if(status!=null)status.Text=T("Saved","已儲存");
             }
             catch(Exception ex)
@@ -68,20 +82,21 @@ namespace CangjieFlow
         }
         bool Load()
         {
-            if(preview)return false;
+            if(preview){if(bindings==null)LoadBindings();return false;}
             uint old=options,oldMode=mode;
             bool wasZh=zh;
             options=Read("Options",0);
-            mode=Read("Mode",0)&3;
+            mode=FlowReadMode();
             zh=Read("ChineseUI",CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="zh"?1u:0u)!=0;
             using(var key=Registry.LocalMachine.OpenSubKey(InstallKey))installed=key!=null;
-            return old!=options || oldMode!=mode || zh!=wasZh;
+            bool keysChanged=LoadBindings();
+            return old!=options || oldMode!=mode || zh!=wasZh || keysChanged;
         }
         void Change(uint mask,uint value,bool isMode=false)
         {
             if(isMode)
             {
-                uint current=(preview?mode:Read("Mode",mode))&3;
+                uint current=preview?mode:FlowReadMode();
                 mode=(current & ~mask) | (value & mask);
                 Save("Mode",mode);
             }
@@ -103,6 +118,10 @@ namespace CangjieFlow
             MinHeight=Math.Min(518,SystemParameters.WorkArea.Height);
             Load();
             ShowPage(first);
+            PreviewKeyDown+=RecordKey;
+            PreviewKeyUp+=RecordKey;
+            PreviewMouseDown+=delegate{StopRecording();};
+            Deactivated+=delegate {StopRecording();};
             Activated+=delegate {if(Load() && page!=Practice)ShowPage(page,true);};
             Closed+=delegate {DisposePractice();};
         }
@@ -129,7 +148,7 @@ namespace CangjieFlow
             var selector=Box(langs,"#0D2522",10);
             selector.Padding=new Thickness(3);
             foot.Children.Add(selector);
-            foot.Children.Add(Gap(Text("Cangjie Flow   0.1.0",12,Pale),5,16));
+            foot.Children.Add(Gap(Text("Cangjie Flow   0.2.2",12,Pale),5,16));
             Gap(foot,17,0,17,19);
             DockPanel.SetDock(foot,Dock.Bottom);
             nav.Children.Add(foot);
@@ -137,7 +156,7 @@ namespace CangjieFlow
             links.Children.Add(Gap(Text(T("PREFERENCES","偏好設定"),11,Pale,true),27,0,0,8));
             for(int i=0;i<=Guide;i++)
             {
-                if(i==Practice)links.Children.Add(Gap(Text(T("TOOLS","工具"),11,Pale,true),27,22,0,8));
+                if(i==QuickTools)links.Children.Add(Gap(Text(T("TOOLS","工具"),11,Pale,true),27,16,0,8));
                 int id=i;
                 string name=T(enNames[i],zhNames[i]);
                 bool active=page==i;
@@ -146,7 +165,7 @@ namespace CangjieFlow
                 var b=ButtonOf(content,delegate {ShowPage(id);},active?Mint:Pine);
                 if(Glass.Enabled){b.Background=active?Glass.Selected:Glass.Clear;b.BorderBrush=active?C("#AAFFFFFF"):Brushes.Transparent;}
                 b.HorizontalContentAlignment=HorizontalAlignment.Left;
-                b.Height=44;
+                b.Height=39;
                 AutomationProperties.SetName(b,name);
                 links.Children.Add(Gap(b,13,0,13,4));
             }
@@ -157,6 +176,7 @@ namespace CangjieFlow
 
         void ShowPage(int next,bool stay=false)
         {
+            StopRecording();
             double offset=(stay && scroll!=null)?scroll.VerticalOffset:0;
             if(page==Practice && next!=page)DisposePractice();
             page=next;
@@ -188,6 +208,8 @@ namespace CangjieFlow
                 case English:EnglishPage();break;
                 case Appearance:AppearancePage();break;
                 case Compatibility:CompatibilityPage();break;
+                case Shortcuts:ShortcutsPage();break;
+                case QuickTools:ToolsPage();break;
                 case Practice:PracticePage();break;
                 case Guide:GuidePage();break;
             }
@@ -250,21 +272,23 @@ namespace CangjieFlow
         void TypingPage()
         {
             Group(T("Language","語言"),
-                Item(T("Current mode","目前模式"),T("Shared across text fields and apps.","各程式及文字欄共用同一模式。"),
+                Item(T("Current mode","目前模式"),T("Flow remembers your last choice across apps.","切換程式或文字欄後，沿用上次選擇的模式。"),
                     Segments(new[]{T("中  Chinese","中  中文"),T("EN  English","EN  英文")},(int)(mode&1),
                         i=>Change(1,(uint)i,true),new[]{Teal,Blue})),
-                Option(17,true,T("Tap Shift to switch","輕按 Shift 切換中英"),
-                    T("Holding Shift for capitals or shortcuts keeps your mode.","按住 Shift 輸入大寫字母或使用快捷鍵時，模式保持不變。")),
+                Item(T("Switch languages","切換中英"),
+                    bindings[LanguageKey]==16?T("Tap Shift to keep typed letters and switch. Hold for capitals.","輕按 Shift 保留已輸入的英文字母並切換。按住可打大寫字母。"):
+                        T("Edit or clear the shortcut in Shortcuts.","前往「快捷鍵」修改或清除按鍵。"),
+                    ButtonOf(BindingText(LanguageKey)+"   →",delegate {ShowPage(Shortcuts);},Tint)),
                 Option(14,true,T("Show the mode when switching","切換時顯示模式"),
                     T("See 中, 简 or EN next to the cursor as soon as you switch.","切換時，游標旁會即時顯示 中、简 或 EN。")));
             var methods=Segments(new[]{T("Cangjie 3","倉頡三代"),T("Cangjie 5","倉頡五代"),T("Quick 速成","速成"),T("EN → 中文","英譯中文")},(int)(options&3),i=>Change(3,(uint)i));
             Group(T("Chinese input","中文輸入"),
                 Stack(Text(T("Input method","輸入法"),15,Ink,true),Gap(methods,0,10)),
-                Item(T("Character set","輸出字體"),T("Switch with Ctrl + Shift + 4.","按 Ctrl + Shift + 4 切換繁簡。"),
+                Item(T("Character set","輸出字體"),BindingText(ScriptKey),
                     Segments(new[]{T("繁  Traditional","繁體中文"),T("简  Simplified","简体中文")},(int)(mode>>1),i=>Change(2,(uint)i<<1,true))));
             var example=Row(Badge("中"),Gap(Glyph("\uE8AB",15,Muted),8,0,8),Badge("EN",Blue));
             var tryIt=ButtonOf(T("Try typing  →","開始試打  →"),delegate {ShowPage(Practice);},White,Teal,"#B4D8C9");
-            var line=Pair(Pair(Gap(example,0,0,15),Text(T("Test Shift and suggestions","測試 Shift 切換及候選字"),14,Teal,true),false),tryIt);
+            var line=Pair(Pair(Gap(example,0,0,15),Text(T("Test switching and suggestions","測試模式切換及候選字"),14,Teal,true),false),tryIt);
             var panel=Box(line,Tint);
             panel.Padding=new Thickness(17,12,15,12);
             body.Children.Add(Gap(panel,0,18));
@@ -274,21 +298,30 @@ namespace CangjieFlow
         void ChinesePage()
         {
             bool translation=(options&3)==3;
+            bool cangjie=(options&3)<2;
+            bool follow=(options&(1u<<3))==0;
             Group(T("Suggestions","候選字"),
                 Option(2,true,T("Predict incomplete Cangjie codes","預測倉頡碼"),
-                    T("Type on to see 你 with the missing radical ～火.","輸入 on，候選字會顯示「你 ～火」，提示餘下的字根。"),!translation),
-                Option(3,true,T("Suggest the next character or phrase","聯想字"),
-                    T("After 你, choose 好 and then 嗎. Cantonese phrases work too.","輸入「你」後可選「好」再選「嗎」，也支援廣東話詞組。")),
+                    T("Type on to see 你 with the missing radical ～火.","輸入 on，候選字會顯示「你 ～火」，提示餘下的字根。"),cangjie),
+                Option(23,true,T("Allow one wrong Cangjie key","倉頡一鍵容錯"),
+                    T("For 3–5 keys, onr can suggest 你 ≈ ONF. Pick a fix by number or click.","輸入 3 至 5 碼時，打錯一碼也可找到「你 ≈ ONF」。用數字鍵或滑鼠選取。"),cangjie),
                 Option(4,true,T("English to Chinese suggestions","英譯中文建議"),
                     T("Type apple for 蘋果. Use a backtick first for translation only.","輸入 apple 可選「蘋果」。先按反引號可只看翻譯。"),!translation),
                 Option(15,false,T("Include uncommon characters","顯示罕用字"),
                     T("Include characters from extended Unicode ranges.","加入 Unicode 擴展區漢字。"),!translation));
+            Group(T("Next words","聯想字"),
+                Option(3,true,T("Suggest the next character or phrase","預測下一個字或詞組"),
+                    T("After 你, choose 好 and then 嗎. Use PgDn for more suggestions.","輸入「你」後可選「好」再選「嗎」。按 PgDn 查看更多聯想字。")),
+                Option(24,true,T("Hong Kong conversation","香港口語"),
+                    T("Prioritise local phrases such as 我聽日 → 返工.","優先顯示常用廣東話詞組，例如「我聽日 → 返工」。"),follow),
+                Option(25,true,T("Mix Chinese and English","中英夾雜"),
+                    T("Choose 幫我 → check → 下 without changing mode.","不用切換模式，也可連續選取「幫我 → check → 下」。"),follow && (options&(1u<<24))==0));
             Group(T("Chinese output","中文輸出"),
                 Option(16,false,T("Chinese punctuation","中文標點"),
                     T("Use ， 。 ？ and ！ in Chinese mode.","在中文模式使用 ， 。 ？ 和 ！ 等全形標點。")),
                 Option(19,false,T("Insert Cangjie codes with text","出字時附上倉頡碼"),
                     T("For practice, insert 倉（人戈日口） instead of 倉.","練習時一併輸入字根，例如「倉（人戈日口）」。")));
-            Note(T("Space accepts the highlighted character. Tab always picks the first item on the page. Chinese choices never add a space.","空白鍵確認反白的字，Tab 選本頁第一個字。中文選字後不會加空格。"));
+            Note(T("Space never applies a fix marked ≈. Chinese choices keep your spacing.","空白鍵不會自動套用 ≈ 修正。選取中文後不會加空格。"));
         }
         void EnglishPage()
         {
@@ -297,15 +330,15 @@ namespace CangjieFlow
                 Option(18,true,T("Show English suggestions","顯示英文建議"),
                     T("Turn off for direct typing in English mode.","關閉後，在英文模式直接輸入，不顯示候選字。")),
                 Option(7,true,T("Offer spelling corrections","提供拼字修正"),
-                    T("Type simlar and choose similar with Tab.","輸入 simlar，再按 Tab 選取 similar。"),enabled),
+                    T("Type simlar and choose similar.","輸入 simlar，再選取 similar。"),enabled),
                 Option(6,true,T("Predict the next word","預測下一個單字"),
                     T("After good, see suggestions such as morning.","輸入 good 後顯示 morning 等建議。"),enabled),
                 Option(5,true,T("Add a space after a suggestion","選字後自動加空格"),
-                    T("Applies to English suggestions chosen by Tab, number or click.","使用 Tab、數字鍵或滑鼠選取英文建議後加一個空格。"),enabled));
+                    T("Applies when you choose an English suggestion.","選取英文建議後加一個空格。"),enabled));
             Group(T("While typing","輸入時"),
                 Item(T("Keep exactly what you typed","保留原來拼字"),T("git stays git. Your app still receives Enter.","git 保持為 git，程式仍會收到 Enter。"),KeyCap("Enter")),
                 Item(T("Keep your spelling and add a space","保留原來拼字並加空格"),null,KeyCap("Space")),
-                Item(T("Choose the first visible suggestion","選取本頁第一個建議"),null,KeyCap("Tab")));
+                Item(T("Choose the first visible suggestion","選取本頁第一個建議"),null,KeyCap(BindingText(FirstKey))));
             Note(T("Flow keeps the current phrase in memory for suggestions. Leaving the field clears it.","只在輸入期間保留目前詞組以提供聯想，離開輸入欄後即清除。"));
         }
         void AppearancePage()
@@ -382,14 +415,17 @@ namespace CangjieFlow
                     installed?T("Select Cangjie Flow · 倉頡 in the Windows list.","在 Windows 清單選擇 Cangjie Flow · 倉頡。"):
                               T("Run CangjieFlow-Setup.exe first. You can try typing here now.","請先執行 CangjieFlow-Setup.exe。你亦可以先在試打區練習。"),
                     KeyCap("Win + Space")),
-                Item(T("Switch between Chinese and English","切換中文及英文"),null,KeyCap("Shift")),
-                Item(T("Switch between 繁體 and 简体","切換繁體及簡體"),null,KeyCap("Ctrl + Shift + 4")),
-                Item(T("Choose a suggestion","選取建議"),T("Tab selects the first item. You can also click a row.","Tab 選第一項，也可用滑鼠點選。"),KeyCap("1 – 8")),
+                Item(T("Switch between Chinese and English","切換中文及英文"),null,KeyCap(BindingText(LanguageKey))),
+                Item(T("Switch between 繁體 and 简体","切換繁體及簡體"),null,KeyCap(BindingText(ScriptKey))),
+                Item(T("Choose the first visible suggestion","選取本頁第一個建議"),null,KeyCap(BindingText(FirstKey))),
+                Item(T("Choose a suggestion","選取建議"),T("You can also click a row.","也可用滑鼠點選。"),KeyCap("1 – 8")),
                 Item(T("Change the suggestion page","候選字翻頁"),null,KeyCap("PgUp / PgDn")),
                 Item(T("Cancel or hide suggestions","取消輸入或關閉候選字"),null,KeyCap("Esc")),
+                Item(T("Open quick tools","開啟快選工具"),T("Clipboard, phrases, emoji, symbols and dates.","剪貼簿、常用語、表情符號、常用符號和日期。"),KeyCap(BindingText(MenuKey))),
+                Item(T("Open Flow clipboard","開啟快選剪貼簿"),null,KeyCap(BindingText(ClipboardKey))),
                 Item(T("Open Windows clipboard history","開啟 Windows 剪貼簿記錄"),null,KeyCap("Win + V")));
             Group(T("About Cangjie Flow","關於 Cangjie Flow"),
-                Item(T("Offline keyboard","離線鍵盤"),T("Dictionaries are built in. Flow saves your settings and language mode only.","內置離線字典。只儲存偏好設定和語言模式。"),
+                Item(T("Offline keyboard","離線鍵盤"),T("Only your settings, mode and saved phrases are stored locally.","內置離線字典，只在本機儲存偏好設定、語言模式及自訂常用語。"),
                     ButtonOf(T("Try typing","前往試打"),delegate{ShowPage(Practice);},Tint)),
                 Item(T("Restore defaults","還原預設設定"),T("Reset this keyboard to Cangjie 3 and Traditional Chinese.","將此輸入法重設為倉頡三代和繁體中文。"),
                     ButtonOf(T("Reset…","重設…"),Reset,White,Teal,Line)));
@@ -398,9 +434,10 @@ namespace CangjieFlow
         }
         void Reset()
         {
-            if(preview || MessageBox.Show(this,T("Reset typing and appearance settings for Cangjie Flow?","重設 Cangjie Flow 的輸入及外觀設定？"),Product,
+            if(preview || MessageBox.Show(this,T("Reset typing, shortcuts and appearance? Your phrases will be kept.","重設輸入、快捷鍵及外觀設定？自訂常用語會保留。"),Product,
                 MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
             mode=options=0;
+            StoreBindings(DefaultBindings());
             Save("Options",0); Save("Mode",0);
             ShowPage(Typing);
         }
@@ -413,7 +450,7 @@ namespace CangjieFlow
             {
                 SafeDllSearch();
                 var app=new Application();
-                var win=new Settings(test,args.Length>0 && args[0]=="--practice"?Practice:Typing);
+                var win=new Settings(test,args.Length>0 && args[0]=="--practice"?Practice:args.Length>0 && args[0]=="--tools"?QuickTools:Typing);
                 if(test)
                 {
                     win.SelfTest();

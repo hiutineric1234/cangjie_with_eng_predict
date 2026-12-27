@@ -1,43 +1,65 @@
-# v0.1.0 Preview checks
+# v0.2.2 Preview checks
 
-The preview was tested on Windows 11 x64, build 26300, with a Traditional Chinese (Hong Kong) language profile. These are local measurements from a single computer.
+Tested on Windows 11 x64 with a Traditional Chinese (Hong Kong) language profile. The 64-bit and 32-bit release builds each passed 25 automated Rust tests. Three additional desktop checks are opt-in.
 
-## What passed
+## English punctuation and the caret
 
-| Area | Check |
+A classic Windows `EDIT` control reproduced a bug with an unfinished English word. The address field received a period before Windows inserted the pending word. Typing `google.com` produced `.googlecom`. A RichEdit control with text services enabled already handled this sequence correctly.
+
+Flow now inserts the pending word and its punctuation together. The test checks the text and both ends of the selection after each separator and after Enter. In an empty field, `google.` ends at position 7 and `google.com` ends at position 10.
+
+The [control test](../native/field_test.rs) covers nine scenarios in both `EDIT` and plain-text `RichEdit50W` with `SES_USECTF`. It includes an empty field, a URL prefix, insertion between brackets, replacing a selection, several short labels, a comma, a hyphen and path, consecutive periods and a leading period. Both installed DLLs passed all 18 cases.
+
+The control test calls the key event sink directly with the control's Windows text context. A simulated key sent through the keystroke manager was declined in the classic control. The [separate registration test](../native/host_test.rs) uses the Windows keystroke manager with a private TSF text store. It passed on both architectures with `google.com`, `git`, Enter, `你好嗎`, `you` followed by Shift, a corrected code and mixed-language suggestions.
+
+## Other checks
+
+| Area | What was checked |
 | --- | --- |
-| Dictionary | Exported and repacked 1,088,714 records. The SHA-256 matched the shipped dictionary. |
-| Cangjie | Third and fifth generation, Quick, incomplete codes, Cantonese and Mandarin follow-ups, hints and Simplified Chinese output. |
-| English | Literal Enter and Space, Tab, numbers, corrections, capital letters, next words and trailing spaces. |
-| Switching | 1,000 Chinese–English round trips with an immediate first word. Held Shift and shortcut combinations did not toggle the language. |
-| Focus | Two private Windows text stores exchanged focus. Text stayed in its original document, and the mode followed the next field. |
-| Compatibility | A private TSF host rejected inline composition. Automatic mode then buffered Chinese, inserted final choices and released English keys. The test also rejected insertion and checked that Flow released the key. |
-| Packaging | Both DLLs loaded, created and released the COM object, exposed the expected interfaces, loaded all four icons and typed sample text. A clean installer extraction passed the settings app's engine checks. |
-| Windows | Registered 32-bit and 64-bit text services both typed 你好嗎 and preserved git on Enter through the Windows keystroke manager in a private foreground test window. |
-| Independence | After Weasel was removed from the test PC, Flow remained enabled and passed the installed foreground typing, language icon and badge tests. |
+| Chinese | Cangjie 3 and 5, Quick, partial codes, Simplified output, Cantonese, mixed phrases and one incorrect key. Choosing a marked correction requires an explicit selection. |
+| English | Exact spelling on Enter, Space, Tab, punctuation, corrections, follow-up suggestions and optional spacing. |
+| Switching | 1,000 round trips with an immediate first word. Holding Shift for a capital or shortcut keeps the language. Tests cover separate processes, focus changes and recovery from a missed mode update. |
+| Compatibility | A private editor refused inline composition, then refused insertion. The service used its alternate display where allowed and released keys it could not insert. |
+| Tools | Editable shortcuts, duplicate detection, emoji search and tones, personal phrase parsing, exact multi-line insertion, cancellation and private fields. Clipboard checks used samples and an in-memory WinRT object. |
+| Data | The base dictionary, additional suggestions and correction ranks were checked against the packaged files. See [how to inspect the data](build.md#inspect-the-extra-suggestions-and-correction-ranks). |
+| Packaging | Both COM factories, registration, icons, unloading, settings self-test, installer extraction and installed file hashes. The keyboard remained enabled after the upgrade. |
 
-## Timing
+## Check for an old copy
 
-With the installed 64-bit service, six consecutive language changes took **5.0–7.2 ms** from the test's Shift event through checking the updated text, tooltip, icon and visible popup. The badge closed after **658–681 ms**. This is a display duration. The next key can be pressed immediately. These measurements include the test's own checks and exclude monitor scan-out and third-party app delays.
-
-One earlier run exceeded the popup dismissal check during setup of the test host. The standalone check and repeated foreground runs passed. If a badge stays visible, report the Windows build, app, active input mode and the sequence of keys. Do not include personal text.
-
-## Reproduce
-
-Run the [build script](build.md) for the default tests, or use `cargo test --locked` for the Rust tests. The following tests are opt-in, open temporary windows and should be run from an interactive desktop.
+With a 64-bit PowerShell session in the source folder, run
 
 ```powershell
-cargo test --locked --lib flash_timer -- --ignored --nocapture
-$env:FLOW_TEST_POPUP = '1'
-cargo test --locked --lib registered_windows_keyboard -- --ignored --nocapture
-Remove-Item Env:\FLOW_TEST_POPUP
+.\scripts\check-loaded.ps1 -App chrome,ChatGPT,Sable
+.\scripts\check-loaded.ps1 -App Sable -PerProcess
 ```
 
-The second test requires Flow to be installed and enabled. Give its private test window focus and leave it there until the test closes. It uses a process-scoped TSF activation and its own in-memory documents. The full key sequence uses default Flow settings in Traditional Chinese mode and switches back to Chinese on success. With personal settings present it checks activation only.
+The script checks the installed version and the Flow libraries visible in the named apps. It reads no typed text and closes no apps. If several versions appear, the second command lists process IDs and local start times. Save your work and fully exit and reopen an affected app. A new tab may reuse an old process. If no library appears, select Flow with **Win + Space**, type in that app and check again. Protected processes may hide their modules.
 
-## Still to verify in real applications
+## Reproduce the tests
 
-- Try **git + Enter** in the browser address bar. The Windows test preserves the typed spelling and passes Enter through. Browser autocompletion can separately control navigation.
-- Try switching between a browser field and another app with an unfinished word. Host-specific composition handling can differ.
-- In League of Legends, use **Automatic** and try an ordinary chat field. There is no verified in-game result or Riot approval for this preview. A host that declines to load the IME cannot use its compatibility mode.
-- Windows elevation prompts, corporate application restrictions, ARM64 and all possible third-party editors are outside the compatibility checks. Setup and uninstall of future updates need separate testing.
+Use the [build instructions](build.md) for the standard checks. On an interactive desktop with a Traditional Chinese layout available, run the hidden field test in a fresh PowerShell session.
+
+```powershell
+cargo test --locked --release --lib field_test::windows_fields -- --ignored --nocapture
+```
+
+To check an installed, enabled copy of Flow, select **EN** and use the default English prediction settings. Keep the temporary test windows in focus until they close. Run one test at a time and avoid typing during the tests.
+
+```powershell
+$env:FLOW_INSTALLED_FIELDS = '1'
+try {
+    cargo test --locked --release --lib field_test::windows_fields -- --ignored --nocapture
+} finally {
+    Remove-Item Env:\FLOW_INSTALLED_FIELDS
+}
+cargo test --locked --release --lib registered_windows_keyboard -- --ignored --nocapture
+```
+
+The registration test temporarily switches the language and restores the initial mode. It checks activation only if it detects personal shortcuts, saved phrases, Simplified Chinese or other non-default options. To check the badge and picker UI as well, set `FLOW_TEST_POPUP=1` for the registration test. To test the badge timer alone, run `cargo test --locked --release --lib flash_timer -- --ignored --nocapture`. For 32-bit checks, add `--target i686-pc-windows-gnullvm` before `--lib` with the target toolchain configured.
+
+## Limits
+
+- The field tests use fixed samples. A browser can separately complete a URL or navigate on Enter. Try a normal address field and a draft that you can discard when testing an unfamiliar app.
+- Access to real Windows clipboard history depends on the desktop and privacy settings. The tests leave the user's clipboard alone.
+- League of Legends in-game chat remains unverified. Flow can adjust how it displays text only if the game loads the keyboard and accepts insertion. There is no Riot approval claim.
+- ARM64, managed devices and third-party apps with restricted text services were outside this test run.

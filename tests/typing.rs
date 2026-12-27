@@ -126,6 +126,50 @@ fn english_typing() {
     assert_eq!(e.choose(0).commit, "world ");
 }
 #[test]
+fn english_address_punctuation_is_one_edit() {
+    let mut e = Engine::new(0, LANG_EN);
+    assert!(!e.preflight(0xbe, 0));
+    assert!(!e.step(0xbe, 0).eaten);
+    for (s, vk, f, expected) in [
+        ("google", 0xbe, 0, "google."),
+        ("git", 0xbe, 0, "git."),
+        ("google", 0x6e, 0, "google."),
+        ("hello", 0xbc, 0, "hello,"),
+        ("abc", 0xbf, 0, "abc/"),
+        ("account", 0x32, SHIFT, "account@"),
+        ("https", 0xba, SHIFT, "https:"),
+    ] {
+        assert_eq!(type_keys(&mut e, s), "");
+        if !e.menu.is_empty() {
+            e.step(40, 0);
+        }
+        assert!(e.preflight(vk, f));
+        assert_eq!(e.raw, s);
+        let a = e.step(vk, f);
+        assert!(a.eaten);
+        assert_eq!(a.commit, expected);
+        assert!(!e.open());
+        assert!(!e.step(vk, f | UP).eaten);
+    }
+    for m in [CTRL, ALT, WIN, CTRL | ALT | ALT_GRAPH] {
+        type_keys(&mut e, "google");
+        assert!(!e.preflight(0xbe, m));
+        let a = e.step(0xbe, m);
+        assert!(!a.eaten);
+        assert_eq!(a.commit, "google");
+    }
+    e.config(DIRECT_EN, LANG_EN);
+    assert_eq!(type_keys(&mut e, "google"), "google");
+    assert!(!e.preflight(0xbe, 0));
+    e.config(0, 0);
+    type_keys(&mut e, "onf");
+    assert!(!e.preflight(0xbe, 0));
+    assert_eq!(e.step(0xbe, 0).commit, "onf");
+    e.config(WIDE_PUNCT, 0);
+    type_keys(&mut e, "onf");
+    assert_eq!(e.step(0xbe, 0).commit, "你。");
+}
+#[test]
 fn immediate_shift() {
     let mut e = Engine::default();
     for n in 0..1000 {
@@ -155,7 +199,35 @@ fn immediate_shift() {
     assert_eq!(type_keys(&mut e, "git"), "");
     assert_eq!(tap(&mut e, 16).commit, "git");
     assert_eq!(type_keys(&mut e, "onf"), "");
-    assert_eq!(tap(&mut e, 16).commit, "你");
+    assert_eq!(tap(&mut e, 16).commit, "onf");
+}
+#[test]
+fn switch_keeps_typed_letters_in_every_method() {
+    for method in 0..=3 {
+        for script in [0, SIMPLIFIED] {
+            let mut e = Engine::new(method, script);
+            assert_eq!(type_keys(&mut e, "you"), "");
+            if method == 0 {
+                assert_ne!(e.menu.first().unwrap().text, "you");
+                e.step(40, 0);
+            }
+            let result = tap(&mut e, 0xa0);
+            assert_eq!(result.commit, "you");
+            assert!(result.changed_mode && result.eaten);
+            assert_eq!(e.mode, script | LANG_EN);
+            assert!(!e.open());
+            assert_eq!(type_keys(&mut e, "Tube\n"), "Tube");
+            assert_eq!(tap(&mut e, 0xa1).commit, "");
+            assert_eq!(e.mode, script);
+            assert_eq!(type_keys(&mut e, "hello"), "");
+            assert_eq!(e.switch().commit, "hello");
+        }
+    }
+    let mut e = Engine::default();
+    assert_eq!(type_keys(&mut e, "onf "), "你");
+    assert!(!e.menu.is_empty());
+    assert!(tap(&mut e, 16).commit.is_empty());
+    assert!(!e.open());
 }
 #[test]
 fn preferences() {

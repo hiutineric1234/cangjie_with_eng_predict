@@ -57,6 +57,53 @@ Cantonese and common conversational terms, are derived from the sources
 listed in the following project attribution. English frequency rankings
 retain the CC BY-SA 4.0 terms indicated above.
 
+Additional dictionaries and quick tools
+---------------------------------------
+
+The additive dictionary in data/suggestions.bin uses the same CJFL format.
+See scripts/suggestions.py for source snapshots, checksums and transformations.
+The X rows combine Traditional Chinese prefix completions with recurrent
+word transitions. Personal names from Jieba are filtered by part of speech.
+
+McBopomofo phrase.occ, Mengjuei Hsieh et al. (MIT, see McBopomofo.txt).
+Phrases were filtered, re-ranked and split into context and continuation.
+https://github.com/openvanilla/McBopomofo/blob/be42b296b2c1b1b88af8d5cc16592ea4b02a35c7/Source/Data/phrase.occ
+
+Jieba, Sun Junyi (MIT, see Jieba.txt). extra_dict/dict.txt.big was filtered
+by frequency, part of speech and script, then re-ranked and de-duplicated.
+https://github.com/fxsjy/jieba/blob/67fa2e36e72f69d9134b8a1037b83fbb070b9775/extra_dict/dict.txt.big
+
+Rime Cantonese Input, Cantonese Computational Linguistics Infrastructure
+Development Workgroup (CanCLID). The Cantonese word list and word counts were
+filtered, split into continuations and re-ranked. Derived data retain CC BY 4.0.
+https://github.com/rime/rime-cantonese/tree/72d35897ddbec762b29a93065c53817686c79d62
+https://github.com/CanCLID/rime-cantonese-upstream
+https://creativecommons.org/licenses/by/4.0/
+
+Additional recurring speech transitions use the same HKCanCor snapshot as
+the primary dictionary, credited below. N rows add recurring English sequences
+from the Tatoeba CC0 corpus. These are filtered through the existing English
+word list. No complete sentences or personal text are retained. Adapted
+records using CC-CEDICT normalization or FrequencyWords vocabulary in this
+collection are supplied under CC BY-SA 4.0 with the credits given above.
+
+K and L rows are conversational priorities. The Hong Kong list and Android
+tool selections were adapted from the companion Cangjie Voice Keyboard.
+https://github.com/hiutineric1234/android_canjie_keyboard_with_english_predict/tree/e9d2468c4f8887fe32696682289458aae354e195
+
+data/key-ranks.bin uses the same public-domain fcitx Cangjie input tables
+and ordering as the primary dictionary. scripts/key_ranks.py exports all
+entries. Only the relative ordering, including the preference for nearby
+keys, is included. No individual corpus frequencies are shipped.
+
+data/emoji.tsv contains Unicode Emoji 18.0 and CLDR 49 names, keywords and
+variants, grouped by the companion Android keyboard. Unicode, Inc., Unicode
+License v3 (see Unicode.txt). The Windows version uses system fonts.
+https://www.unicode.org/Public/18.0.0/emoji/emoji-test.txt
+https://github.com/unicode-org/cldr/tree/release-49/common/annotations
+https://github.com/unicode-org/cldr/tree/release-49/common/annotationsDerived
+https://www.unicode.org/license.txt
+
 Software
 --------
 

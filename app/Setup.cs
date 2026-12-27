@@ -55,7 +55,7 @@ namespace CangjieFlow
             bool finished=outcome>=0,ok=outcome==0||outcome==10||outcome==11;
             var grid=new DockPanel {Background=Glass.Enabled?Glass.Light:C(White)};
             var brand=Row(Logo(48),Gap(Stack(Text(Package.Product,22,White,true),
-                Gap(Text(T("Windows keyboard    /    0.1.0","Windows 輸入法    /    0.1.0"),13,Pale),0,4)),13));
+                Gap(Text(T("Windows keyboard    /    0.2.2","Windows 輸入法    /    0.2.2"),13,Pale),0,4)),13));
             var lang=ButtonOf(zh?"English":"繁體中文",delegate {zh=!zh;Layout();},"#264D45",White,null,13);
             lang.VerticalAlignment=VerticalAlignment.Center;
             var header=Box(Pair(brand,lang),Pine,0);
@@ -85,20 +85,20 @@ namespace CangjieFlow
                 {
                     details.Children.Add(Detail("\uE765",T("Press Win + Space","按 Win + Space"),T("Select Cangjie Flow · 倉頡 from the keyboard list.","從鍵盤清單選擇 Cangjie Flow · 倉頡。")));
                     details.Children.Add(Detail("\uE8AB",T("Tap Shift to switch languages","按 Shift 切換中英"),T("Look for 中, 简 or EN next to the cursor.","游標旁會出現 中、简 或 EN。")));
-                    details.Children.Add(Detail("\uE713",T("Open settings from Start","從開始功能表開啟設定"),T("Search for Cangjie Flow Settings to adjust predictions and practice typing.","搜尋 Cangjie Flow Settings 來調整預測及試打。")));
+                    details.Children.Add(Detail("\uE713",T("Make it yours","自訂鍵盤"),T("Search for Cangjie Flow Settings in Start to edit shortcuts and phrases.","從開始功能表搜尋 Cangjie Flow Settings，即可編輯快捷鍵及常用語。")));
                 }
                 if(outcome==10)details.Children.Add(Text(T("Windows will finish removing in-use files after a restart.","重新啟動電腦後，Windows 會移除仍在使用的舊檔案。"),13,Muted));
                 if(outcome==11)details.Children.Add(Text(T("Some files from a previous installation could not be removed.","部分舊檔案未能移除。"),13,Muted));
             }
             else if(remove)
             {
-                details.Children.Add(Detail("\uE765",T("Only Cangjie Flow will be removed","只移除 Cangjie Flow"),T("All other keyboards and your saved Flow preferences will be kept.","保留其他鍵盤和 Cangjie Flow 偏好設定。")));
+                details.Children.Add(Detail("\uE765",T("Only Cangjie Flow will be removed","只移除 Cangjie Flow"),T("Other keyboards, Flow settings and saved phrases will be kept.","保留其他鍵盤、Flow 偏好設定及自訂常用語。")));
                 details.Children.Add(Detail("\uE7BA",T("Finish typing first","請先完成輸入"),T("Switch to another keyboard with Win + Space before continuing.","繼續前請按 Win + Space 切換到其他鍵盤。")));
             }
             else
             {
                 details.Children.Add(Detail("\uE765",T("Cangjie 3, Cangjie 5 and Quick","倉頡三代、五代及速成"),T("Type Traditional or Simplified Chinese. Tap Shift for English.","支援繁簡中文。輕按 Shift 即可切換至英文。")));
-                details.Children.Add(Detail("\uE72E",T("Offline suggestions","離線預測"),T("Built-in dictionaries handle code hints, phrases and spelling.","使用內置字典提供倉頡碼、聯想字和英文拼字建議。")));
+                details.Children.Add(Detail("\uE72E",T("Offline suggestions and quick tools","離線聯想及快選工具"),T("Use Ctrl + ; for phrases, emoji and on-demand clipboard access.","按 Ctrl + ; 選取常用語、表情符號或讀取剪貼簿。")));
                 details.Children.Add(Detail("\uE8AB",T("Keep your current keyboards","保留現有鍵盤"),T("Choose Flow with Win + Space. Setup keeps your default keyboard.","按 Win + Space 選擇 Flow。安裝程式保留現有預設鍵盤。")));
                 details.Children.Add(Gap(Text(T("Windows asks for administrator approval to register the 32-bit and 64-bit text services.","Windows 需要系統管理員授權才能註冊 32 位元和 64 位元的文字服務。"),13,Muted),0,3));
             }

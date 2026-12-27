@@ -24,6 +24,7 @@ internal static class NativeChecks
     delegate int Create(IntPtr f,IntPtr outer,ref Guid iid,out IntPtr o);
     delegate int GetIcon(IntPtr self,out IntPtr icon);
     delegate int CanUnload();
+    delegate uint Version();
     delegate IntPtr New(uint opt,uint mode);
     delegate void Drop(IntPtr instance);
     delegate int Dispatch(IntPtr instance,uint key,uint flags,[Out]ushort[] output,uint cap);
@@ -94,6 +95,9 @@ internal static class NativeChecks
             if(icon==IntPtr.Zero || !DestroyIcon(icon))throw new Exception("Missing resource "+n);
         }
         var create=At<New>(GetProcAddress(mod,"FlowCreate"));
+        if(At<Version>(GetProcAddress(mod,"FlowVersion"))()!=2)throw new Exception("Incorrect Flow API");
+        if(At<Version>(GetProcAddress(mod,"FlowReadMode"))()>3 || GetProcAddress(mod,"FlowSaveMode")==IntPtr.Zero)
+            throw new Exception("Language memory API");
         var dispatch=At<Dispatch>(GetProcAddress(mod,"FlowDispatch"));
         var free=At<Drop>(GetProcAddress(mod,"FlowFree"));
         IntPtr engine=create(0,0);
@@ -106,10 +110,52 @@ internal static class NativeChecks
             var data=new byte[len*2];Buffer.BlockCopy(buffer,0,data,0,data.Length);
             output.Append(Encoding.Unicode.GetString(data).Split('\n')[0].Split('\t')[4]);
         }
-        free(engine);
         if(output.ToString()!="你好嗎git")throw new Exception("Unexpected text output");
+        // Exercise the packaged dictionary, quick pickers and long-index
+        // practice command on both architectures. Clipboard entries are samples.
+        Func<uint,uint,string[]> keyAction=delegate(uint key,uint flags){
+            int len=dispatch(engine,key,flags,buffer,8192);
+            if(len<0)throw new Exception("Invalid quick tools response");
+            var data=new byte[len*2];
+            Buffer.BlockCopy(buffer,0,data,0,data.Length);
+            return Encoding.Unicode.GetString(data).Split('\n')[0].Split('\t');
+        };
+        keyAction(512,0);
+        foreach(char ch in "YOU")keyAction(ch,0);
+        keyAction(16,0);
+        var switched=keyAction(16,32);
+        if(switched[0]!="1"||switched[1]!=""||switched[4]!="you")
+            throw new Exception("Language switch must keep the original letters");
+        foreach(char ch in "GOOGLE")keyAction(ch,0);
+        var period=keyAction(0xbe,0);
+        if(period[3]!="1"||period[4]!="google."||period[1]!="")
+            throw new Exception("A period must stay after the current English word");
+        foreach(char ch in "COM")keyAction(ch,0);
+        var enter=keyAction(13,0);
+        if(enter[3]!="0"||period[4]+enter[4]!="google.com")
+            throw new Exception("Enter must leave the full address intact");
+        keyAction(512,0);
+        foreach(char ch in "ONR")keyAction(ch,0);
+        if(keyAction(50,0)[4]!="你")throw new Exception("One-key correction");
+        var hk=new StringBuilder();
+        foreach(char ch in "GIHAB HQI 11")hk.Append(keyAction(ch,0)[4]);
+        if(hk.ToString()!="幫我check下")throw new Exception("Mixed predictions after 你 returned "+hk);
+        keyAction(186,2);
+        keyAction(50,0);
+        if(keyAction(516,0)[4]!="唔該晒！")throw new Exception("Phrases");
+        keyAction(186,3);
+        if(keyAction(9,0)[4]!="Cangjie Flow")throw new Exception("Sample clipboard");
+        keyAction(186,2);
+        foreach(char ch in "EHEART")keyAction(ch,0);
+        if(keyAction(9,0)[4]!="❤️")throw new Exception("Emoji");
+        keyAction(186,2);
+        keyAction(51,0);
+        keyAction(39,0);
+        keyAction(39,0);
+        if(keyAction(516,300)[4].Length==0)throw new Exception("Long emoji group");
+        free(engine);
         FreeLibrary(mod);
-        Console.WriteLine("{0} OK, COM {1}, four icons, text, mode, unload.",name,registered?"registered":"factory");
+        Console.WriteLine("{0} OK, COM {1}, icons, text, mode, predictions, correction, pickers, unload.",name,registered?"registered":"factory");
     }
     [STAThread]
     static int Main(string[] args)
