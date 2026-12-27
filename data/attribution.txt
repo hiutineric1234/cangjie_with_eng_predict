@@ -1,0 +1,30 @@
+Chinese suggestions / 聯想詞資料來源
+
+Rime Cantonese Input, Cantonese Computational Linguistics Infrastructure
+Development Workgroup (CanCLID). Frequency data from essay-cantonese.txt.
+https://github.com/rime/rime-cantonese/blob/408663cda1ca1a48eeadef4ad41a1ecac1886ca1/essay-cantonese.txt
+Changes: filtered Han phrases, ranked prefix completions and normalized lookup keys.
+
+Hong Kong Cantonese Corpus (HKCanCor), Luke Kang Kwong and contributors,
+as distributed by Francis Bond. Transcriptions in data/utf8.
+https://github.com/fcbond/hkcancor/tree/39aeadf920e0b5ca93d0ad7792c59e740e7bdd65/data
+Changes: counted recurring next-word transitions within tagged utterances.
+No recordings or full transcripts are included.
+
+Both data sources are licensed under Creative Commons Attribution 4.0 International.
+https://creativecommons.org/licenses/by/4.0/
+The derived results are combined with this project's dictionary and conversational rules.
+
+English phrase counts derived from the Tatoeba CC0 1.0 English export
+https://downloads.tatoeba.org/exports/per_language/eng/eng_sentences_CC0.tsv.bz2
+SHA-256 5f618742ccf2485934b2f56573d6b4f61bc7a6ccc6e87e0c12ddb6a47f554cfa
+https://creativecommons.org/publicdomain/zero/1.0/
+Aggregated repeated word transitions only, supplemented by original chat rankings.
+
+English word rankings adapted from the project's English dictionary and FrequencyWords (2018).
+https://github.com/hermitdave/FrequencyWords/tree/master/content/2018/en
+
+Cangjie code previews use the Android keyboard's Cangjie 3 and 5 tables,
+derived from fcitx-table-extra and ranked with Rime Essay character frequencies.
+https://github.com/fcitx/fcitx-table-extra/tree/master/tables
+https://github.com/rime/rime-essay

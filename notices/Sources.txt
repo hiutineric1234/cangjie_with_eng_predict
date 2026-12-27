@@ -1,0 +1,71 @@
+Cangjie Flow · 倉頡
+Third-party notices and data sources
+
+Project source, build instructions and tools to read the embedded dictionaries
+https://github.com/hiutineric1234/cangjie_with_eng_predict
+
+Flow is an independent text service. The following projects supplied data or
+build components. Their authors do not endorse this keyboard. These notices
+refer to the indicated components of the distribution.
+
+Dictionary records
+------------------
+
+The dictionary is a collection. Keys identify the individual data sets.
+The code in scripts/lexicon.py can read, edit and repack their UTF-8 entries.
+The bundled index was prepared from the developer's Android v5 keyboard
+dictionary and Windows English-to-Chinese word list. It contains no user
+typing history. See scripts/make_data.py for the exact transformations.
+
+3, 5, q, R and P records. Cangjie 3 and 5 tables from fcitx-table-extra.
+https://github.com/fcitx/fcitx-table-extra
+https://github.com/fcitx/fcitx-table-extra/tree/master/tables
+The project identifies its table data as public domain. No fcitx executable
+code is included. The tables were filtered and indexed. Quick uses the first
+and last keys of Cangjie 3. Preview records list incomplete codes.
+
+The original input tables use Rime Essay (八股文) by Rime contributors to help
+rank characters and translations. Only ordering is used here. The Essay file
+and its individual frequency values are not included in this package.
+https://github.com/rime/rime-essay
+https://github.com/rime/rime-essay/blob/master/essay.txt
+Its license is GNU LGPL version 3. The LGPL and GPL texts are included.
+
+T, U and S records. English-to-Chinese translations, prefixes and simplified
+forms are adapted from CC-CEDICT by the CC-CEDICT contributors, distributed
+by MDBG. CEDICT was initiated by Paul Denisowski. Changes include reversing
+English glosses, ranking, adding curated terms, filtering entries and
+extracting single-character conversion pairs. These adapted data are supplied
+under Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0).
+https://www.mdbg.net/chinese/dictionary?page=cc-cedict
+https://cc-cedict.org/
+https://creativecommons.org/licenses/by-sa/4.0/
+
+E, B, D and F records. English frequency data from FrequencyWords (2018) by
+Hermit Dave. These lists draw on OPUS OpenSubtitles. Changes include word
+selection, case normalization, contractions, re-ranking, and building prefix
+and spelling indexes. The adapted English data are CC BY-SA 4.0. The
+FrequencyWords repository's MIT license covers its code, which is not used
+in the keyboard.
+https://github.com/hermitdave/FrequencyWords
+https://github.com/hermitdave/FrequencyWords/tree/master/content/2018/en
+https://opus.nlpl.eu/OpenSubtitles2018.php
+https://creativecommons.org/licenses/by-sa/4.0/
+
+H and N records. Ranked Chinese and English continuations, including
+Cantonese and common conversational terms, are derived from the sources
+listed in the following project attribution. English frequency rankings
+retain the CC BY-SA 4.0 terms indicated above.
+
+Software
+--------
+
+The keyboard uses Rust's standard library (copyright its contributors,
+under MIT or Apache-2.0), the Windows bindings for Rust (Microsoft, MIT or
+Apache-2.0), and the MinGW and LLVM toolchains in this Windows build.
+The corresponding notices are included below.
+https://github.com/rust-lang/rust
+https://github.com/microsoft/windows-rs
+https://github.com/mstorsjo/llvm-mingw
+https://www.mingw-w64.org/
+No Microsoft Cangjie, Rime, Weasel or game software is redistributed.

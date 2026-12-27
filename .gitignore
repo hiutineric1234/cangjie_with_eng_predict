@@ -1,4 +1,10 @@
+/work/
+/target/
+/dist/
 __pycache__/
+*.pdb
+*.log
+*.user
 *.pyc
 floating-bar/data/
 rime-weasel/raw_data/
@@ -6,4 +12,3 @@ cangjie_stats.tsv*
 *.tmp
 *.bak
 .venv/
-*.log
