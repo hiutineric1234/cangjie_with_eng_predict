@@ -8,7 +8,13 @@ A classic Windows `EDIT` control reproduced a bug with an unfinished English wor
 
 Flow now inserts the pending word and its punctuation together. The test checks the text and both ends of the selection after each separator and after Enter. In an empty field, `google.` ends at position 7 and `google.com` ends at position 10.
 
-The [control test](../native/field_test.rs) covers nine scenarios in both `EDIT` and plain-text `RichEdit50W` with `SES_USECTF`. It includes an empty field, a URL prefix, insertion between brackets, replacing a selection, several short labels, a comma, a hyphen and path, consecutive periods and a leading period. Both installed DLLs passed all 18 cases.
+The [control test](../native/field_test.rs) covers 13 scenarios in both `EDIT` and plain-text `RichEdit50W` with `SES_USECTF`. The original nine scenarios passed with both installed DLLs. Four further cases cover a plain word, a subdomain, a path and a trailing period.
+
+### When a host reads the text on Enter
+
+In the classic control, a host that reads the text on Enter can see `google.` while the final `com` is still queued for insertion. Even a posted submit action can run before that insertion. The classic control test checks the complete text once Windows delivers the remaining messages.
+
+In the RichEdit control, the test checks the entire text and caret immediately when Flow releases Enter, again when a posted submit action runs, and once more after dispatching pending messages. One Enter must suffice. The same checks cover insertion in the middle of existing text and replacement of a selection. No network request is made.
 
 The control test calls the key event sink directly with the control's Windows text context. A simulated key sent through the keystroke manager was declined in the classic control. The [separate registration test](../native/host_test.rs) uses the Windows keystroke manager with a private TSF text store. It passed on both architectures with `google.com`, `git`, Enter, `你好嗎`, `you` followed by Shift, a corrected code and mixed-language suggestions.
 

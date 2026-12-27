@@ -21,10 +21,17 @@ use windows::{
 };
 
 unsafe fn flush() {
+    pump_until(|_| false);
+}
+
+unsafe fn pump_until(stop: impl Fn(&MSG) -> bool) -> bool {
     let mut msg = MSG::default();
     for _ in 0..100 {
         if !PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
             break;
+        }
+        if stop(&msg) {
+            return true;
         }
         // The test supplies keys through TSF and explicitly sends WM_CHAR
         // when a key is released. Do not translate incidental physical keys
@@ -37,6 +44,7 @@ unsafe fn flush() {
         }
         DispatchMessageW(&msg);
     }
+    false
 }
 
 unsafe fn contents(field: HWND) -> (String, u32, u32) {
@@ -320,6 +328,10 @@ unsafe fn native_field(rich: bool, installed: bool) -> Result<()> {
         ("", 0, 0, "my-site.com/path"),
         ("", 0, 0, "google..com"),
         ("", 0, 0, ".com"),
+        ("", 0, 0, "git"),
+        ("", 0, 0, "docs.example.org"),
+        ("", 0, 0, "example.test/path"),
+        ("", 0, 0, "example."),
     ] {
         SetWindowTextW(field, &HSTRING::from(initial))?;
         SendMessageW(
@@ -351,8 +363,26 @@ unsafe fn native_field(rich: bool, installed: bool) -> Result<()> {
                 assert!(eaten, "Flow did not receive the letter {}", ch as char);
             }
         }
-        // Enter must finish the remaining word exactly and reach the app.
-        assert!(!test_down(WPARAM(13), LPARAM(1))?.as_bool());
+        // A host may read the text directly on Enter, or post a submit action.
+        // Draining the queue first would mask a missing final word. RichEdit
+        // exposes inline text at both points. The classic EDIT bridge may
+        // still have an IME result pending even when the submit action runs.
+        let key = VK_RETURN.0 as u32;
+        let enter = LPARAM((1 | (MapVirtualKeyW(key, MAPVK_VK_TO_VSC) << 16)) as isize);
+        assert!(!test_down(WPARAM(key as usize), enter)?.as_bool());
+        if let Some(state) = &private {
+            assert!(state.composition.borrow().is_none());
+            assert!(!state.engine.borrow().open());
+        }
+        if rich {
+            check(sample);
+        }
+        const SUBMIT: u32 = WM_APP + 1;
+        PostMessageW(Some(hwnd), SUBMIT, WPARAM(0), LPARAM(0))?;
+        assert!(pump_until(|m| m.hwnd == hwnd && m.message == SUBMIT));
+        if rich {
+            check(sample);
+        }
         flush();
         check(sample);
         println!(
